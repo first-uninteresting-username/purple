@@ -1,0 +1,117 @@
+package io.github.first_uninteresting_username.purple.core.data.settings
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import io.github.first_uninteresting_username.purple.core.data.retention.Retention
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+enum class ThinkingDefault { MINIMAL, LOW, MEDIUM }
+
+enum class LockScreenScope { LIMITED, EVERYTHING_REQUIRES_UNLOCK }
+
+/** User settings (PLAN.md "Settings"); keys live in [io.github.first_uninteresting_username.purple.core.data.keys.ApiKeyStore]. */
+data class Settings(
+    val liveModel: String = "gemini-4-live",
+    val voice: String? = null,
+    val favouriteVoices: Set<String> = emptySet(),
+    /** BCP-47 hint; null = default English, the model answers in the language spoken. */
+    val language: String? = null,
+    val thinkingDefault: ThinkingDefault = ThinkingDefault.MINIMAL,
+    /** Seconds of silence before the session ends; null = never. 5–60. */
+    val silenceTimeoutSec: Int? = 10,
+    val googleGrounding: Boolean = false,
+    val retention: Retention = Retention.Default,
+    val confirmations: Boolean = true,
+    val lockScreenScope: LockScreenScope = LockScreenScope.LIMITED,
+    /** Soft monthly cap in USD across Gemini + Exa; null = off. */
+    val monthlyCapUsd: Double? = null,
+    val customInstructions: String = "",
+    val disabledTools: Set<String> = emptySet(),
+    val earcons: Boolean = true,
+    val proactiveVideoDefault: Boolean = false,
+    val onboardingDone: Boolean = false,
+) {
+    init {
+        silenceTimeoutSec?.let { require(it in 5..60) { "silence timeout must be 5–60 s or never" } }
+        monthlyCapUsd?.let { require(it > 0) { "cap must be positive" } }
+    }
+}
+
+class SettingsRepository(private val store: DataStore<Preferences>) {
+    val settings: Flow<Settings> = store.data.map(::read)
+
+    suspend fun current(): Settings = settings.first()
+
+    suspend fun update(transform: (Settings) -> Settings) {
+        store.edit { p -> write(p, transform(read(p))) }
+    }
+
+    private object K {
+        val model = stringPreferencesKey("live_model")
+        val voice = stringPreferencesKey("voice")
+        val favVoices = stringSetPreferencesKey("favourite_voices")
+        val language = stringPreferencesKey("language")
+        val thinking = stringPreferencesKey("thinking_default")
+        val silence = intPreferencesKey("silence_timeout_sec") // 0 = never
+        val grounding = booleanPreferencesKey("google_grounding")
+        val retention = stringPreferencesKey("retention")
+        val confirmations = booleanPreferencesKey("confirmations")
+        val lockScope = stringPreferencesKey("lock_screen_scope")
+        val cap = doublePreferencesKey("monthly_cap_usd")
+        val custom = stringPreferencesKey("custom_instructions")
+        val disabledTools = stringSetPreferencesKey("disabled_tools")
+        val earcons = booleanPreferencesKey("earcons")
+        val proactive = booleanPreferencesKey("proactive_video_default")
+        val onboarding = booleanPreferencesKey("onboarding_done")
+    }
+
+    private fun read(p: Preferences): Settings {
+        val d = Settings()
+        return Settings(
+            liveModel = p[K.model] ?: d.liveModel,
+            voice = p[K.voice],
+            favouriteVoices = p[K.favVoices] ?: d.favouriteVoices,
+            language = p[K.language],
+            thinkingDefault = p[K.thinking]?.let { v -> ThinkingDefault.entries.firstOrNull { it.name == v } } ?: d.thinkingDefault,
+            silenceTimeoutSec = when (val s = p[K.silence]) { null -> d.silenceTimeoutSec; 0 -> null; else -> s.coerceIn(5, 60) },
+            googleGrounding = p[K.grounding] ?: d.googleGrounding,
+            retention = p[K.retention]?.let { v -> Retention.entries.firstOrNull { it.name == v } } ?: d.retention,
+            confirmations = p[K.confirmations] ?: d.confirmations,
+            lockScreenScope = p[K.lockScope]?.let { v -> LockScreenScope.entries.firstOrNull { it.name == v } } ?: d.lockScreenScope,
+            monthlyCapUsd = p[K.cap]?.takeIf { it > 0 },
+            customInstructions = p[K.custom] ?: d.customInstructions,
+            disabledTools = p[K.disabledTools] ?: d.disabledTools,
+            earcons = p[K.earcons] ?: d.earcons,
+            proactiveVideoDefault = p[K.proactive] ?: d.proactiveVideoDefault,
+            onboardingDone = p[K.onboarding] ?: d.onboardingDone,
+        )
+    }
+
+    private fun write(p: MutablePreferences, s: Settings) {
+        p[K.model] = s.liveModel
+        s.voice?.let { p[K.voice] = it } ?: p.remove(K.voice)
+        p[K.favVoices] = s.favouriteVoices
+        s.language?.let { p[K.language] = it } ?: p.remove(K.language)
+        p[K.thinking] = s.thinkingDefault.name
+        p[K.silence] = s.silenceTimeoutSec ?: 0
+        p[K.grounding] = s.googleGrounding
+        p[K.retention] = s.retention.name
+        p[K.confirmations] = s.confirmations
+        p[K.lockScope] = s.lockScreenScope.name
+        s.monthlyCapUsd?.let { p[K.cap] = it } ?: p.remove(K.cap)
+        p[K.custom] = s.customInstructions
+        p[K.disabledTools] = s.disabledTools
+        p[K.earcons] = s.earcons
+        p[K.proactive] = s.proactiveVideoDefault
+        p[K.onboarding] = s.onboardingDone
+    }
+}

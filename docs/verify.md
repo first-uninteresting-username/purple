@@ -105,3 +105,13 @@ Gaps vs the raw protocol:
   `costDollars {total, search, agentCompute, emails, phoneNumbers}`. `output.text` contains Markdown
   (bold, links): strip before handing it to the voice model / captions.
 - Auth header `x-api-key` works for all endpoints.
+
+## Extra: Live `usageMetadata` (gemini-4-live)
+
+`tools/verify/usage_probe.py`: one `usageMetadata` per model turn (on the turnComplete message),
+**per turn, not cumulative**, but `promptTokenCount` covers the whole context re-read on that turn
+(turn 2's prompt includes turn 1's audio output as `AUDIO` tokens). Example:
+`{"promptTokenCount":128,"responseTokenCount":34,"promptTokensDetails":[{"modality":"TEXT","tokenCount":53},{"modality":"AUDIO","tokenCount":41}],"responseTokensDetails":[{"modality":"AUDIO","tokenCount":34}],"thoughtsTokenCount":32}`.
+Thought tokens appear even at MINIMAL. `promptTokensDetails` can sum to less than
+`promptTokenCount` (system instruction etc.); the cost tracker bills the remainder as TEXT.
+Output audio ≈ 32 tokens/s (41 tokens for ~1.3 s of speech).

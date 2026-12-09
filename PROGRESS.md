@@ -25,7 +25,7 @@ each section.
 - [x] N4 `:core:tools`: registry (schema, BLOCKING/NON_BLOCKING, side-effect class, lock-screen
       allowed, enabled), dispatcher, confirmation gate (per-session override, model-requested
       confirm), lock-state tool filtering + tests.
-- [ ] N5 Exa client + tools quick_search / search / read_url / research (Agent minimal), with
+- [x] N5 Exa client + tools quick_search / search / read_url / research (Agent minimal), with
       MockWebServer tests and per-call cost accounting.
 - [ ] N6 `:core:data`: Room schema (conversations, turns, sources, tool calls, usage/cost,
       memories), DataStore settings, Keystore-backed key store, retention cleanup, cost tracker
