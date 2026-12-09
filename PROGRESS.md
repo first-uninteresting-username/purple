@@ -11,7 +11,7 @@ each section.
       minSdk 34, Compose + Material3 1.5.0, GitHub Actions CI (build, unit tests, lint) with a step
       that fails if any `com.google.android.gms` / `com.google.firebase` artifact is in any
       dependency graph. Short README pointing to PLAN.md.
-- [ ] N2 VERIFY via the real APIs (scripts under `tools/verify/`, results in `docs/verify.md`,
+- [x] N2 VERIFY via the real APIs (scripts under `tools/verify/`, results in `docs/verify.md`,
       keys from ~/purple-night/keys, never printed):
       (a) can `gemini-4-live` combine Google Search grounding with function tools in one session;
       (b) can `thinking_level` change mid-session (send_context_update or otherwise) or does it
@@ -45,9 +45,25 @@ each section.
   `:core:live` and `:core:tools` are pure JVM modules so their tests run without the Android SDK.
 - N1: gradle-wrapper.jar regenerated from the official 9.9.3 distribution (run 1's jar did not
   match the published SHA-256).
+- N2 (details in docs/verify.md): kotlin-genai 2.5.0 Live works on the JVM with gemini-4-live
+  (needs `HttpOptions(apiVersion = "v1beta")`), so N7 uses it behind our `LiveSession` interface.
+- N2: "Think harder" from MINIMAL = new session at LOW/MEDIUM seeded with the transcript so far
+  (server refuses resuming across the MINIMAL↔thinking boundary); LOW↔MEDIUM↔HIGH = resume with handle.
+- N2: voice previews are generated on demand with a short Live session and cached per voice id.
+- N2: Google grounding + functions assumed combinable (docs say yes) behind a per-model capability
+  flag with a runtime fallback to "grounding disables other tools"; unverified because of quota.
 
 ## Questions for the user
+- The Gemini key's project has no Google Search grounding quota (Live closes with 1011 "exceeded
+  your current quota"; REST generateContent with googleSearch → 429), while everything else works.
+  Please check the project's grounding quota/billing, then run
+  `tools/verify/run.sh a_grounding_tools.py` to confirm grounding + function tools in one session.
+- PLAN.md says thinking escalation = "reconnect with resumption handle and new level". The server
+  rejects that from MINIMAL to LOW/MEDIUM/HIGH ("Cannot resume session with a different model or
+  thinking_level mode"). Built instead: new session seeded with our transcript (context is kept as
+  text; audio nuance and earlier tool results only as transcript). OK?
 
 ## Run log
 - Run 1 (2026-12-09 ~23:00): wrote the N1 scaffold but hit an API rate limit before committing.
 - Run 2 (2026-12-10 00:13): committed N1 scaffold, fixed compileSdk 37.1 + wrapper jar, CI green.
+  N2 verify scripts + docs/verify.md done.

@@ -11,3 +11,4 @@ captures/
 # never commit keys
 *.key
 tools/verify/out/
+__pycache__/
