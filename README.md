@@ -9,7 +9,7 @@ Bring your own Gemini and Exa API keys; there is no backend.
 
 ## Build and test
 
-Requires JDK 17+ and the Android SDK (compileSdk 37).
+Requires JDK 17+ and the Android SDK (compileSdk 37.1).
 
 ```bash
 ./gradlew assembleDebug      # build
