@@ -21,8 +21,8 @@ each section.
       `gemini-4-live`), and what it lacks vs the raw protocol;
       (e) Exa: `lite` search latency, `/contents`, Agent `effort: minimal` latency and returned
       cost fields.
-- [ ] N3 `:core:live` session state machine (PLAN.md "Session state machine") + exhaustive unit tests.
-- [ ] N4 `:core:tools`: registry (schema, BLOCKING/NON_BLOCKING, side-effect class, lock-screen
+- [x] N3 `:core:live` session state machine (PLAN.md "Session state machine") + exhaustive unit tests.
+- [x] N4 `:core:tools`: registry (schema, BLOCKING/NON_BLOCKING, side-effect class, lock-screen
       allowed, enabled), dispatcher, confirmation gate (per-session override, model-requested
       confirm), lock-state tool filtering + tests.
 - [ ] N5 Exa client + tools quick_search / search / read_url / research (Agent minimal), with
@@ -52,6 +52,15 @@ each section.
 - N2: voice previews are generated on demand with a short Live session and cached per voice id.
 - N2: Google grounding + functions assumed combinable (docs say yes) behind a per-model capability
   flag with a runtime fallback to "grounding disables other tools"; unverified because of quota.
+- N3: state = main phase + overlays (tools by call id, confirmation, reconnecting, media sharing).
+  Presence priority: Error > Confirm > Reconnecting > Connecting > UserSpeaking > Speaking > Acting >
+  Searching > Thinking > Listening (voices win over background tool activity). Added `Hidden` for
+  Idle/Ending. Tap-to-interrupt drops the rest of the interrupted model turn until turnComplete.
+  An unexpected socket close while live = reconnect (resumption), while connecting = Network error.
+- N4: side-effect tools get an injected optional `confirm_with_user` boolean so the model can force a
+  confirm prompt even after "don't ask again this session". Locked + personal tool → ask to unlock
+  (KeyguardManager) instead of hiding the failure. NON_BLOCKING error results are never SILENT.
+  Tool presentation (General/Search/Acting) lives in :core:tools; :app maps it to the state machine.
 
 ## Questions for the user
 - The Gemini key's project has no Google Search grounding quota (Live closes with 1011 "exceeded
