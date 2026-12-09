@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "night/**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: No Google Play services / Firebase in any dependency graph
+        run: tools/ci/check-no-gms.sh
+
+      - name: Build
+        run: ./gradlew --stacktrace assembleDebug
+
+      - name: Unit tests
+        run: ./gradlew --stacktrace test
+
+      - name: Lint
+        run: ./gradlew --stacktrace :app:lintDebug
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: |
+            **/build/reports/
+            **/build/test-results/
+            **/build/outputs/roborazzi/
+          retention-days: 7
