@@ -29,6 +29,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    packaging {
+        // kotlin-genai's transitive jars (google-auth/http-client, grpc, opencensus) ship these.
+        resources.excludes += setOf("META-INF/INDEX.LIST", "META-INF/DEPENDENCIES", "/META-INF/{AL2.0,LGPL2.1}")
+    }
     lint {
         checkDependencies = true
         abortOnError = true

@@ -1,0 +1,208 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+
+package io.github.first_uninteresting_username.purple.feature.sheet
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalFloatingToolbar
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.first_uninteresting_username.purple.core.live.state.Presence
+
+enum class Speaker { User, Model }
+
+data class CaptionLine(val id: Long, val speaker: Speaker, val text: String)
+
+data class SourceCard(val url: String, val title: String?, val domain: String)
+
+/** Everything the sheet shows; built by the app from SessionState + transcript + sources. */
+data class SheetUiState(
+    val presence: Presence,
+    val captions: List<CaptionLine> = emptyList(),
+    /** "Reconnecting…", "Reconnected" etc. */
+    val notice: String? = null,
+    /** Short reason shown in the Error state, with Retry. */
+    val error: String? = null,
+    val sources: List<SourceCard> = emptyList(),
+    /** Pending confirmation prompt ("Send message to Ana?"). */
+    val confirmation: String? = null,
+    val muted: Boolean = false,
+    val cameraOn: Boolean = false,
+    val sharingScreen: Boolean = false,
+    val thinkingHarder: Boolean = false,
+)
+
+data class SheetActions(
+    val onMute: (Boolean) -> Unit = {},
+    val onCamera: (Boolean) -> Unit = {},
+    val onShareScreen: (Boolean) -> Unit = {},
+    val onThinkHarder: (Boolean) -> Unit = {},
+    val onEnd: () -> Unit = {},
+    val onConfirm: () -> Unit = {},
+    val onConfirmForSession: () -> Unit = {},
+    val onDecline: () -> Unit = {},
+    val onRetry: () -> Unit = {},
+    val onOpenSource: (String) -> Unit = {},
+    /** Tap the shape to interrupt the model. */
+    val onTapShape: () -> Unit = {},
+)
+
+/** Number of caption lines kept visible; older lines fade upwards. */
+const val VISIBLE_CAPTIONS = 3
+
+@Composable
+fun AssistantSheet(
+    state: SheetUiState,
+    actions: SheetActions,
+    amplitude: () -> Float,
+    modifier: Modifier = Modifier,
+    reducedMotion: Boolean = rememberReducedMotion(),
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            PresenceShape(
+                presence = state.presence,
+                amplitude = amplitude,
+                reducedMotion = reducedMotion,
+                modifier = Modifier.clickable(onClickLabel = "Interrupt", onClick = actions.onTapShape),
+            )
+            state.notice?.let {
+                Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            if (state.presence == Presence.Error) ErrorPanel(state.error ?: "Something went wrong", actions.onRetry)
+            Captions(state.captions)
+            state.confirmation?.let { ConfirmChip(it, actions) }
+            SourceCards(state.sources, actions.onOpenSource)
+            SheetToolbar(state, actions)
+        }
+    }
+}
+
+@Composable
+fun Captions(lines: List<CaptionLine>, modifier: Modifier = Modifier) {
+    val visible = lines.takeLast(VISIBLE_CAPTIONS)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        visible.forEachIndexed { i, line ->
+            val age = visible.size - 1 - i // 0 = newest
+            Text(
+                text = line.text,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (line.speaker == Speaker.User) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                textAlign = if (line.speaker == Speaker.User) TextAlign.End else TextAlign.Start,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().alpha(1f - 0.3f * age),
+            )
+        }
+    }
+}
+
+@Composable
+fun SourceCards(sources: List<SourceCard>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    AnimatedVisibility(
+        visible = sources.isNotEmpty(),
+        enter = slideInVertically { it / 2 } + fadeIn(),
+        exit = slideOutVertically { it / 2 } + fadeOut(),
+        modifier = modifier,
+    ) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
+            items(sources, key = { it.url }) { s ->
+                ElevatedCard(onClick = { onOpen(s.url) }, modifier = Modifier.width(180.dp).height(84.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(s.title ?: s.domain, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(s.domain, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ConfirmChip(summary: String, actions: SheetActions, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(summary, style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = actions.onConfirm) { Text("Confirm") }
+                FilledTonalButton(onClick = actions.onDecline) { Text("Cancel") }
+                TextButton(onClick = actions.onConfirmForSession) { Text("Don't ask again") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ErrorPanel(reason: String, onRetry: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(reason, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f, fill = false))
+        Button(onClick = onRetry) { Text("Retry") }
+    }
+}
+
+@Composable
+fun SheetToolbar(state: SheetUiState, actions: SheetActions, modifier: Modifier = Modifier) {
+    HorizontalFloatingToolbar(expanded = true, modifier = modifier) {
+        Toggle(state.muted, actions.onMute, if (state.muted) SheetIcons.MicOff else SheetIcons.Mic, if (state.muted) "Unmute" else "Mute")
+        Toggle(state.cameraOn, actions.onCamera, SheetIcons.Camera, "Camera")
+        Toggle(state.sharingScreen, actions.onShareScreen, SheetIcons.Screen, "Share screen")
+        Toggle(state.thinkingHarder, actions.onThinkHarder, SheetIcons.Think, "Think harder")
+        IconButton(onClick = actions.onEnd) { Icon(SheetIcons.End, contentDescription = "End") }
+    }
+}
+
+@Composable
+private fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit, icon: ImageVector, label: String) {
+    IconToggleButton(checked = checked, onCheckedChange = onChange) { Icon(icon, contentDescription = label) }
+}
