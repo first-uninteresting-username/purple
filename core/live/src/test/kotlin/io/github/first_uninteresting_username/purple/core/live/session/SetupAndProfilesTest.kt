@@ -1,0 +1,105 @@
+package io.github.first_uninteresting_username.purple.core.live.session
+
+import com.google.common.truth.Truth.assertThat
+import io.github.first_uninteresting_username.purple.core.tools.ModelToolCaps
+import io.github.first_uninteresting_username.purple.core.tools.SideEffect
+import io.github.first_uninteresting_username.purple.core.tools.Tool
+import io.github.first_uninteresting_username.purple.core.tools.ToolBehavior
+import io.github.first_uninteresting_username.purple.core.tools.ToolRegistry
+import io.github.first_uninteresting_username.purple.core.tools.ToolResult
+import io.github.first_uninteresting_username.purple.core.tools.ToolSchema
+import io.github.first_uninteresting_username.purple.core.tools.ToolSpec
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.util.Locale
+import kotlinx.serialization.json.JsonObject
+import org.junit.Test
+
+class SetupAndProfilesTest {
+    private fun tool(name: String, lock: Boolean, behavior: ToolBehavior = ToolBehavior.Blocking) = object : Tool {
+        override val spec = ToolSpec(name, name, ToolSchema.obj(emptyMap()), behavior, SideEffect.None, lock)
+        override suspend fun invoke(args: JsonObject) = ToolResult.Ok(JsonObject(emptyMap()))
+    }
+
+    private val registry = ToolRegistry(listOf(tool("quick_search", lock = true, ToolBehavior.NonBlocking), tool("find_contact", lock = false)))
+
+    private fun input(
+        model: String = "gemini-4-live", thinking: ThinkingLevel? = null, locked: Boolean = false, grounding: Boolean = false,
+        memories: List<String> = emptyList(), custom: String = "",
+    ) = SetupInput(
+        model = model, voice = "achird", languageCode = null, thinking = thinking, memories = memories,
+        now = ZonedDateTime.of(2026, 12, 10, 9, 30, 0, 0, ZoneId.of("Europe/Warsaw")), locale = Locale.forLanguageTag("pl-PL"),
+        customInstructions = custom, registry = registry, locked = locked, googleGrounding = grounding, proactiveVideo = true,
+    )
+
+    @Test fun `system instruction has persona, time, memories and custom instructions in order`() {
+        val s = SetupBuilder.build(input(memories = listOf("Sister is Ana"), custom = "Call me Kai.")).systemInstruction
+        assertThat(s).startsWith("You are Purple")
+        assertThat(s).contains("Thursday 10 December 2026, 09:30 (Europe/Warsaw)")
+        assertThat(s).contains("pl-PL")
+        assertThat(s.indexOf("Sister is Ana")).isLessThan(s.indexOf("Call me Kai."))
+        assertThat(s).doesNotContain("The phone is locked:")
+    }
+
+    @Test fun `locked phone hides personal tools and says so`() {
+        val setup = SetupBuilder.build(input(locked = true))
+        assertThat(setup.tools.functions.map { it.name }).containsExactly("quick_search")
+        assertThat(setup.systemInstruction).contains("The phone is locked:")
+    }
+
+    @Test fun `thinking mode forces non-blocking declarations`() {
+        val setup = SetupBuilder.build(input(thinking = ThinkingLevel.MEDIUM))
+        assertThat(setup.thinkingLevel).isEqualTo(ThinkingLevel.MEDIUM)
+        assertThat(setup.tools.functions.map { it.behavior }.toSet()).containsExactly(ToolBehavior.NonBlocking)
+    }
+
+    @Test fun `unknown models get conservative setup`() {
+        val setup = SetupBuilder.build(input(model = "models/gemini-9-live", thinking = ThinkingLevel.HIGH))
+        assertThat(setup.model).isEqualTo("gemini-9-live")
+        assertThat(setup.thinkingLevel).isNull()
+        assertThat(setup.proactiveVideo).isFalse()
+        assertThat(setup.tools.functions.map { it.behavior }.toSet()).containsExactly(null)
+    }
+
+    @Test fun `grounding combines with functions when the profile allows, else replaces them`() {
+        val g = SetupBuilder.build(input(grounding = true))
+        assertThat(g.tools.googleSearch).isTrue()
+        assertThat(g.tools.functions).isNotEmpty()
+        val noCombo = SetupBuilder.tools(registry, false, null, true, CapabilityProfile.Gemini4Live.copy(groundingWithFunctions = false))
+        assertThat(noCombo.googleSearch).isTrue()
+        assertThat(noCombo.functions).isEmpty()
+    }
+
+    @Test fun `profile tool caps by thinking level`() {
+        val p = CapabilityProfile.Gemini4Live
+        assertThat(p.toolCaps(null)).isEqualTo(ModelToolCaps.FastMode)
+        assertThat(p.toolCaps(ThinkingLevel.MINIMAL)).isEqualTo(ModelToolCaps.FastMode)
+        assertThat(p.toolCaps(ThinkingLevel.LOW)).isEqualTo(ModelToolCaps.ThinkingMode)
+        assertThat(CapabilityProfile.conservative.toolCaps(null)).isEqualTo(ModelToolCaps.Conservative)
+        assertThat(CapabilityProfile.forModel("models/gemini-4-live")).isEqualTo(p)
+    }
+
+    @Test fun `thinking switch plans`() {
+        assertThat(ThinkingSwitch.plan(null, ThinkingLevel.MINIMAL)).isEqualTo(ThinkingSwitch.None)
+        assertThat(ThinkingSwitch.plan(null, ThinkingLevel.LOW)).isEqualTo(ThinkingSwitch.Reseed)
+        assertThat(ThinkingSwitch.plan(ThinkingLevel.MINIMAL, ThinkingLevel.HIGH)).isEqualTo(ThinkingSwitch.Reseed)
+        assertThat(ThinkingSwitch.plan(ThinkingLevel.LOW, ThinkingLevel.HIGH)).isEqualTo(ThinkingSwitch.Resume)
+        assertThat(ThinkingSwitch.plan(ThinkingLevel.MEDIUM, null)).isEqualTo(ThinkingSwitch.Reseed)
+        assertThat(ThinkingSwitch.plan(ThinkingLevel.LOW, ThinkingLevel.LOW)).isEqualTo(ThinkingSwitch.None)
+    }
+
+    @Test fun `close reasons classify like the real server (docs verify)`() {
+        assertThat(LiveErrors.fromClose(1007, "API key not valid. Please pass a valid API key.")).isEqualTo(LiveFailure.InvalidKey)
+        assertThat(LiveErrors.fromClose(1008, "models/x is not found for API version v1beta, or is not supported for bidiGenerateContent")).isEqualTo(LiveFailure.ModelUnavailable)
+        assertThat(LiveErrors.fromClose(1011, "You exceeded your current quota, please check your plan")).isEqualTo(LiveFailure.QuotaExceeded)
+        assertThat(LiveErrors.fromClose(1007, "Invalid JSON payload received. Unknown name \"bogus\"")).isEqualTo(LiveFailure.Protocol)
+        assertThat(LiveErrors.fromClose(1007, "Cannot resume session with a different model or thinking_level mode")).isEqualTo(LiveFailure.ResumeRejected)
+        assertThat(LiveErrors.fromClose(1011, "Internal error")).isEqualTo(LiveFailure.Server)
+        assertThat(LiveErrors.fromClose(1006, null)).isEqualTo(LiveFailure.Network)
+        assertThat(LiveErrors.fromThrowable(java.io.IOException("reset"))).isEqualTo(LiveFailure.Network)
+        assertThat(LiveErrors.fromThrowable(java.io.IOException("x", SecurityException("Permission denied (missing INTERNET permission?)"))))
+            .isEqualTo(LiveFailure.NoNetworkPermission)
+        assertThat(LiveFailure.Network.retryable).isTrue()
+        assertThat(LiveFailure.InvalidKey.retryable).isFalse()
+    }
+}

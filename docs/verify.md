@@ -115,3 +115,15 @@ Gaps vs the raw protocol:
 Thought tokens appear even at MINIMAL. `promptTokensDetails` can sum to less than
 `promptTokenCount` (system instruction etc.); the cost tracker bills the remainder as TEXT.
 Output audio ≈ 32 tokens/s (41 tokens for ~1.3 s of speech).
+
+## Extra: Live failure modes (`tools/verify/errors_probe.py`)
+
+All failures arrive as a WebSocket close right after `setup` (the HTTP upgrade itself succeeds):
+
+| Cause | Close code | Reason text (prefix) | Purple error |
+|---|---|---|---|
+| invalid API key | 1007 | `API key not valid. Please pass a valid API key.` | invalid key |
+| unknown / non-Live model | 1008 | `models/… is not found for API version v1beta, or is not supported for bidiGenerateContent` | model unavailable |
+| quota (e.g. grounding) | 1011 | `You exceeded your current quota…` | rate limit / quota |
+| unknown setup field | 1007 | `Invalid JSON payload received. Unknown name …` | bug (unknown) |
+| resume across thinking modes | 1007 | `Cannot resume session with a different model or thinking_level mode…` | handled (reseed) |

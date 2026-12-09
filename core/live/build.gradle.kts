@@ -13,10 +13,13 @@ kotlin {
 }
 
 dependencies {
+    api(project(":core:tools"))
+    implementation(libs.genai.kotlin)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit4)
     testImplementation(libs.truth)
     testImplementation(libs.turbine)
+    testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.kotlinx.coroutines.test)
 }

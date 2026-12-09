@@ -27,10 +27,10 @@ each section.
       confirm), lock-state tool filtering + tests.
 - [x] N5 Exa client + tools quick_search / search / read_url / research (Agent minimal), with
       MockWebServer tests and per-call cost accounting.
-- [ ] N6 `:core:data`: Room schema (conversations, turns, sources, tool calls, usage/cost,
+- [x] N6 `:core:data`: Room schema (conversations, turns, sources, tool calls, usage/cost,
       memories), DataStore settings, Keystore-backed key store, retention cleanup, cost tracker
       (Gemini usageMetadata × price table, Exa per call) + tests.
-- [ ] N7 `:core:live` LiveSession interface + kotlin-genai implementation (or raw WebSocket if N2
+- [x] N7 `:core:live` LiveSession interface + kotlin-genai implementation (or raw WebSocket if N2
       says so), setup builder, capability profiles, resumption/GoAway handling, tested against a
       fake Live WebSocket server.
 - [ ] N8 `:feature:sheet` UI: presence shape composable (MaterialShapes + Morph, Soft & calm
@@ -61,6 +61,17 @@ each section.
   confirm prompt even after "don't ask again this session". Locked + personal tool → ask to unlock
   (KeyguardManager) instead of hiding the failure. NON_BLOCKING error results are never SILENT.
   Tool presentation (General/Search/Acting) lives in :core:tools; :app maps it to the state machine.
+- N6: usage rows keep monthly totals after history cleanup (FK SET NULL). Gemini audio priced per
+  minute via 32 tokens/s, video via 258 tokens/frame at 1 fps; thinking tokens billed as output
+  text; undetailed prompt tokens billed as text. Unknown models priced as gemini-4-live.
+  API keys live in their own DataStore as AES-GCM blobs (Android Keystore key); undecryptable = unset.
+  Room schema JSON (`core/data/schemas/`) is exported on CI builds only; commit it once a local
+  Android build is possible.
+- N7: `:core:live` depends on `:core:tools` (`api`) so the session speaks ToolCall/ToolResponse.
+  `ResilientLiveSession` owns reconnects: GoAway → switch at next turnComplete or 3 s before the
+  deadline; drops → retry 0.5/1/2/4 s with the handle; audio dropped while switching, tool
+  responses/context updates queued. Close codes mapped per docs/verify.md. Test fixture
+  `tool_call_session.jsonl` is a real recorded gemini-4-live session (audio trimmed).
 
 ## Questions for the user
 - The Gemini key's project has no Google Search grounding quota (Live closes with 1011 "exceeded
