@@ -1,0 +1,308 @@
+# Purple — Android assistant app plan
+
+Name: **Purple**. It's only a name: do not use purple branding (colour comes from dynamic colour).
+
+Status: in discussion (started 2026-12-09). Each section records decisions and the reason.
+
+## Verified platform facts (2026-12-09)
+
+- `gemini-4-live`: stable, Gemini Developer API (`v1beta` for Live, ephemeral tokens, voices API).
+  Fast default (`thinking_level` omitted/MINIMAL: BLOCKING + NON_BLOCKING tools, response
+  scheduling SILENT/WHEN_IDLE/INTERRUPT) or LOW/MEDIUM/HIGH (NON_BLOCKING only, track
+  `server_content.interaction_status`). 128k context, >2,000 preset voices, Proactive Video,
+  `send_context_update` for mid-session system instruction/tool changes. Google Search grounding
+  supported; code execution, URL context, structured output not.
+- Session limits: connection ~10 min (GoAway ~60 s before), audio-only 15 min, audio+video 2 min,
+  unless context window compression + session resumption are used.
+- Android SDKs: Firebase AI Logic Live (preview; docs list `gemini-3.8-live`, not 4 yet) or
+  `googleapis/kotlin-genai` (Live + ephemeral tokens, Kotlin coroutines/Flow).
+- Material 3 Expressive: `androidx.compose.material3:material3:1.5.0` stable (2026-11-18).
+  Stable: ButtonGroup, ToggleButton, SplitButton, FloatingToolbar, wavy progress, expressive
+  text fields/chips/menus/list items, MotionScheme. Experimental: LoadingIndicator,
+  ContainedLoadingIndicator, MaterialShapes, AppBarWithSearch, standalone Sheet.
+- Exa: `/search` type `lite` (~200 ms, $4/1k, for voice agents), `auto` (~1 s, $7/1k),
+  `deep-lite` (~4 s, $12/1k), `deep` (4–15 s, $12/1k); `/contents` $1/1k pages per content type;
+  `/answer` $5/1k. Highlights are the recommended content shape.
+
+## Decisions
+
+### Audience & distribution
+- Me + friends, each brings their own Gemini + Exa API keys. → onboarding must make key setup easy.
+- Distribution: (open) presumably GitHub tag releases + Obtainium.
+
+### Backend
+- None for v1. Keys are entered at runtime and stored encrypted with Android Keystore; never in
+  the APK (public releases would leak them). Phone talks to Gemini Live and Exa directly.
+- Accepted trade-offs: no server-side spend cap (user sets Cloud quota/budget alert; Exa is
+  prepaid), lost phone = rotate keys. A token broker can be added later without redesign.
+
+### System integration
+- Default assistant: VoiceInteractionService + VoiceInteractionSessionService, ROLE_ASSISTANT.
+  Invoked by long-press power / corner gesture.
+- No wake word (third-party apps can't use the hotword DSP; always-on mic costs battery).
+
+### Modes (v1)
+- Live voice, camera (video frames), screen sharing (one-shot assist screenshot on invoke;
+  continuous via MediaProjection + foreground service, consent each time).
+- Context window compression on, so video sessions aren't capped at 2 min.
+- No text chat in v1.
+
+### Gemini API usage & cost (checked against pricing page, 2026-12-09)
+- All users use the paid Gemini API (billing-enabled project, own key).
+- `gemini-4-live` paid pricing: input $0.005/min audio, $0.002/min image/video, $0.75/1M text;
+  output $0.018/min audio, $4.50/1M text (incl. thinking).
+- Rate limits are per project by usage tier: Tier 1 250k TPM, Tier 2 600k, Tier 3 15M; RPM/RPD
+  not set. Audio in ≈ 2k tokens/min, video ≈ 258 tokens/frame.
+- Paid data terms: prompts/responses not used to improve Google products.
+
+### Search tools (Exa)
+- `quick_search` → `/search` type `lite` (~200 ms, $0.004). Default.
+- `search` → `/search` type `auto` (~1 s, $0.007) with date/domain/category filters.
+- `read_url` → `/contents` (full text of a link: from a result, the screen, or a spoken URL).
+- `research` → Exa Agent `POST /agent/runs` `effort: minimal` ($0.012), async; NON_BLOCKING
+  tool, model keeps talking, result scheduled in when done. (`/research` endpoint is retired.)
+- Google Search grounding: user setting. If on, the UI must render Google's Search Suggestions
+  with grounded answers, and grounded results may only be stored in the user's own history
+  (Gemini API terms).
+- Sources: card carousel slides into the sheet during search; tap → Custom Tab.
+
+### Reasoning
+- Start `MINIMAL` (lowest latency). "Think harder" escalates to LOW/MEDIUM for that session.
+  At LOW+ all tools must be NON_BLOCKING and `interaction_status` must be tracked.
+
+### History, memory, language, voice
+- History: text transcripts (input + output audio transcription) + source cards + screenshot
+  thumbnails in a local Room DB; searchable in the expanded sheet; auto-delete after 90 days
+  by default (setting: 7 days – forever, plus delete-all). No raw audio stored.
+- Memory: local `remember` / `forget` tools; facts on device, injected into the system
+  instruction at session start; editable list in settings.
+- Language: default English; the model answers in whatever language the user spoke.
+- Voice: searchable picker from `GET /v1beta/voices?type=prebuilt` (filter, preview, favourites).
+  TODO verify: does the voices API return sample audio? If not, generate previews another way.
+
+### Actions & tools
+- v1 actions: timers/alarms/reminders, open apps & links (incl. Maps navigation), calls &
+  messages (contacts lookup, call, draft message).
+- Confirmation: reads are silent; anything that sends/creates/deletes/calls/spends asks by voice
+  + a confirm chip in the sheet.
+- Screen context: AssistStructure + screenshot on invoke, PLUS an accessibility service (read
+  and act in other apps). Sideload-only; Android 13+ "restricted settings" must be allowed per
+  app (onboarding walks through it; same for notification access).
+- Also v1: generic MCP client (Streamable HTTP URL + bearer token, per-server tool allowlist),
+  media & device controls (play/pause/skip, volume, flashlight, DND, Wi-Fi/BT panels).
+- Messaging: SMS composer prefilled; other apps via share intent/deeplink prefill.
+- Phone control via accessibility: acts without asking for ordinary steps; side effects (send,
+  create, delete, call, pay, share) ask for confirmation by default. The user can switch that off
+  per session ("don't ask again this session"). The model may still show an explicit confirm
+  prompt when it judges it wise (e.g. suspected prompt injection). Global stop always visible.
+- Media: play/pause/skip via media key events (no permission); now-playing / per-app control
+  needs notification-listener access (restricted settings). DND needs policy access grant.
+  Wi-Fi/BT: system panel, or accessibility agent toggles the QS tile.
+- Proactive Video: off by default, toggle per session in the camera/screen view.
+- Not in v1: notification reading.
+- MCP: Live API has no native MCP. The app is the MCP client (official Kotlin MCP SDK, or ADK
+  Kotlin 2.0's Android `RemoteMcpToolsetConfig`): list tools → FunctionDeclarations, toolCall →
+  `tools/call` → tool response. Per-server tool allowlists; `send_context_update` to swap tool sets.
+- VERIFY in prototype: whether Google Search grounding can be combined with function tools on
+  the Developer API Live endpoint (Vertex docs say no). If not, the Google grounding setting
+  disables all other tools for that session.
+- VERIFY: whether ADK Kotlin supports Live (bidi) sessions on Android, or we drive kotlin-genai
+  Live ourselves.
+
+### Visual design (Material 3 Expressive)
+- Presence: one large shape morphing between MaterialShapes per state, `MotionScheme.expressive()`
+  springs (morph spring damping 0.8 / stiffness 380), subtle voice reaction (±8% scale + slight
+  rotation speed-up, amplitude smoothed ~80 ms). Reduced motion (system "Remove animations"):
+  cross-fade between shapes, no amplitude reaction. MaterialShapes + Morph are experimental in
+  1.5.0. Mapping "Soft & calm":
+  | State | Shape | Motion | Colour role |
+  |---|---|---|---|
+  | Connecting | Circle | slow breathe | outline |
+  | Listening | Cookie9Sided | slow rotation | primary |
+  | You speaking | SoftBurst | scales with your voice | primary |
+  | Thinking | Clover4Leaf | fast spin + wavy edge | tertiary |
+  | Searching | Cookie12Sided | rotation + orbiting source dots | secondary |
+  | Speaking | Sunny | pulses with its voice | primary |
+  | Acting (a11y agent) | Pill | drifts toward the target | tertiary |
+  | Confirm? | Gem | holds still, quick breathe | tertiary |
+  | Reconnecting | Circle | wavy outline | outline |
+  | Error | Square | settles, still | error |
+  Demo: https://claude.ai/artifact/MpWFd99ayRG5bcFan7iRNv
+- Colour: dynamic colour (Material You), fallback seed colour pre-Android 12.
+- Captions: both sides live (input + output transcription), last lines visible, older fade up.
+
+### Sheet layout
+- FloatingToolbar: Mute (ToggleButton), Camera, Share screen, Think harder, End.
+- Camera on → sheet expands to ~70% height viewfinder; shape + captions overlaid at bottom;
+  front/back swap inside.
+- Haptics + earcons. Earcons = own synthesized short tones (~200 ms, shipped as small OGGs,
+  no licensing): listen start (rising two-note), session end (falling two-note), confirm prompt
+  (double tick), error (low falling). Nothing for thinking/searching/speaking (the voice and
+  shape already say it). Played on the assistant audio stream, quiet (~-18 dBFS), ducked under
+  speech. Silent when the phone is on vibrate/silent or in a call; haptics still fire. Setting:
+  on (default) / off. Haptic tick on tool start.
+
+### Audio & lifecycle
+- Leaving the app / locking: session continues like a call. Foreground service (types
+  microphone + mediaProjection when sharing) with an ongoing notification (mute / end).
+  Camera stops in background (Android forbids it); screen sharing may continue.
+- Barge-in: mic stays open with platform AEC/NS (`VOICE_COMMUNICATION` source); Gemini VAD
+  interrupts output; tapping the shape also interrupts (flush the playback buffer immediately).
+- Lock screen: works with search, timers, media, general chat; personal tools (contacts, SMS,
+  calendar, memory, history, phone control, MCP) require unlock (KeyguardManager.requestDismissKeyguard).
+- Headset / car voice button launches the assistant; audio routes to the headset (BT SCO/LE).
+
+### Platform & stack
+- minSdk 34 (Android 14). Kotlin + Jetpack Compose, Material3 1.5.0 (+ experimental opt-ins).
+- Gemini: `kotlin-genai` Live behind our own `LiveSession` interface (lets us drop to a raw
+  WebSocket client if the SDK lags). Firebase AI Logic ruled out (bakes in the developer's
+  Firebase project; incompatible with BYO keys; also needs GMS-free check).
+- Exa: plain HTTPS client (OkHttp/Ktor), SSE for Agent runs.
+
+### GrapheneOS compatibility (primary target device)
+- Zero Google Play services dependencies: no Firebase, FCM, ML Kit, Play Integrity, Google
+  location, Google Maps SDK, Credential Manager-with-GMS. CameraX, Room, WorkManager are fine.
+  CI check: fail the build if any `com.google.android.gms` / `com.google.firebase` artifact
+  appears in the dependency graph.
+- Default assistant role works on GrapheneOS (Dicio/Home Assistant precedent). Invocation is
+  the "swipe to open the assistant" corner gesture (user must enable it in Settings > System >
+  Gestures). Long-press power → assistant is available on the user's GrapheneOS release
+  (confirmed by user). Also provide a QS tile and headset button as other entry points.
+- The assistant gesture works over the lock screen with full app access, and the OS offers no
+  toggle. Purple must enforce "limited until unlock" itself (KeyguardManager.isKeyguardLocked).
+- Network and Sensors permission toggles: handle network-denied as a clear error state
+  ("Purple has no network permission"), not a generic failure.
+- Contact Scopes: app may get zero or partial contacts with no error; tool replies must say
+  "contact not visible to Purple" rather than "no such contact"; no contact writes.
+- Restricted settings (accessibility, notification listener) for sideloaded apps.
+- hardened_malloc / no-JIT: avoid native libs where possible; test with exploit protection ON.
+- No Google TTS/STT needed (Live does audio). Maps: `geo:` intents for any maps app.
+  Links: Custom Tabs if the browser supports them (Vanadium), else ACTION_VIEW.
+- Test: reboot persistence of role + mic permission (Gemini's app loses mic after reboot on GOS;
+  check ours doesn't). Dynamic colour (Monet) works on GrapheneOS (confirmed by user).
+
+### Release & testing
+- Repo `purple` (public GitHub); applicationId/namespace
+  `io.github.first_uninteresting_username.purple` (same convention as block-game).
+- Public GitHub repo; tag → CI builds signed APK → GitHub release; friends use Obtainium.
+  Signing key in sops. No secrets in the repo by design (BYO keys).
+- Testing: TDD unit tests for tools + session state machine; fake Live WebSocket server
+  replaying recorded sessions; Roborazzi screenshot tests for each expressive UI state;
+  manual device passes on GrapheneOS.
+
+### Models
+- Live model is a setting, not hardcoded; default `gemini-4-live`. Picker fills from
+  `GET /v1beta/models` filtered to models supporting `bidiGenerateContent`, plus free-text entry.
+- Per-model capability profile (thinking levels, NON_BLOCKING/BLOCKING, response scheduling,
+  `send_context_update`, Proactive Video, voices list). Known models ship profiles; unknown
+  models get conservative defaults (BLOCKING tools, no thinking config, reconnect for changes).
+
+### Cost tracking
+- Gemini: sum `usageMetadata` from Live server messages per modality (audio/text/image-video,
+  in/out incl. thinking). Price table per model, bundled defaults updated with releases,
+  user-editable (pricing isn't available via API).
+- Exa: count calls by type (lite/auto/contents/agent) × price table; Agent runs use the
+  returned cost breakdown.
+- Shown per conversation in history (Gemini + Exa split) and as a monthly total in settings;
+  optional soft monthly cap on the combined total: off by default; when set, warns (notification
+  + banner in the sheet) at 80% and 100% and keeps working.
+
+### Onboarding
+- Guided checklist: Gemini key (validated by a test call; link to AI Studio) → Exa key
+  (validated) → mic → set as default assistant → enable assistant gesture → allow restricted
+  settings → accessibility. Optional steps skippable, resumable from settings.
+- "Assistant gesture" = with gesture navigation, swipe diagonally up from a bottom corner
+  (enable under Settings > System > Gestures); with 3-button nav, long-press Home.
+
+### Failures
+- Always tell the user: reconnects (GoAway / network blip → session resumption) are shown
+  in the captions ("reconnecting…", "reconnected"); hard failures switch the shape to an error
+  state with a short reason + retry. Distinct messages for: no network permission (GrapheneOS),
+  invalid key, rate limit (TPM), model unavailable, Exa error/out of credits. Tool errors go
+  to the model too.
+
+### Settings
+- Keys, Live model, voice, language, thinking default, silence timeout, Google
+  grounding, history retention, memory list, MCP servers, confirmations, lock-screen scope,
+  cost + cap, custom instructions, per-tool toggles, export/import (encrypted file: settings +
+  memory + history, never keys), debug panel (live event log: tool calls, tokens, latency).
+
+### Privacy, persona, entry points, layouts
+- Screen: screenshot + AssistStructure captured locally on invoke, sent only when the user asks
+  about the screen or the model calls `view_screen`; a "screen shared" indicator marks it.
+  (The accessibility service can read the screen too; the same rule applies to its text dumps.)
+- Persona: brief and voice-first: 1–3 spoken sentences, offers to go deeper, names sources,
+  no markdown in speech. Custom instructions are appended after it.
+- Entry points: assistant gesture, headset/car button, QS tile, share target (text/link/image
+  → ask about it), launcher icon opens full-screen history/settings with long-press
+  shortcuts "Talk", "Camera", "Screen". No widget in v1.
+- Adaptive layouts: window size classes; sheet → side panel on expanded widths; history uses
+  list-detail; landscape supported.
+
+### Overlay & session
+- Bottom sheet over the current app; expandable to full screen for history.
+- Mic opens immediately on invoke; session ends after 10 s of silence (setting: 5–60 s or never)
+  or on dismiss. Timer paused while a tool/agent runs or camera/screen is shared.
+
+## Architecture (proposed, follows from the decisions)
+
+Modules (Gradle):
+- `:app`: entry points (VoiceInteractionService/SessionService, launcher activity, QS tile,
+  share target), DI wiring.
+- `:core:live`: `LiveSession` interface + kotlin-genai implementation; setup config builder;
+  session resumption handle store; context-window compression config; GoAway handling;
+  capability profiles per model; `send_context_update`; usage metadata stream.
+- `:core:audio`: AudioRecord 16 kHz mono PCM (`VOICE_COMMUNICATION`, AEC/NS/AGC),
+  AudioTrack 24 kHz output with a flushable jitter buffer, amplitude flow for the shape,
+  routing (speaker / wired / BT SCO / LE audio), audio focus (duck music, pause on calls).
+- `:core:vision`: CameraX frames → JPEG ~1 fps, ≤768 px; MediaProjection screen frames;
+  one-shot assist screenshot; frame dedupe (skip unchanged frames to save TPM).
+- `:core:tools`: tool registry (name, schema, behavior BLOCKING/NON_BLOCKING, side-effect
+  class, lock-screen allowed, enabled toggle) + dispatcher + confirmation gate.
+  - `exa`: quick_search, search, read_url, research (Agent minimal).
+  - `device`: set_timer, set_alarm, set_reminder, open_app, open_url, navigate (geo:),
+    call, draft_sms, share_to_app, media_control, volume, flashlight, dnd.
+  - `screen`: view_screen, plus accessibility agent tools (read_tree, tap, type, scroll, back,
+    home, open_qs).
+  - `memory`: remember, forget, list_memories.
+  - `mcp`: dynamic tools from configured servers (Kotlin MCP SDK client, Streamable HTTP).
+- `:core:data`: Room (conversations, turns, sources, thumbnails, tool calls, usage/cost,
+  memories), DataStore settings, Keystore-encrypted key store, export/import.
+- `:feature:sheet`: overlay UI (presence shape, captions, source cards, toolbar, confirm chips,
+  camera viewfinder).
+- `:feature:history`, `:feature:settings`, `:feature:onboarding`.
+- `:a11yservice`: the accessibility service (kept separate so it's easy to audit).
+
+Session state machine (single source of truth, unit-tested):
+`Idle → Connecting → Listening ⇄ UserSpeaking → ModelThinking → ModelSpeaking`
+with overlays `ToolRunning(n)`, `AwaitingConfirmation`, `Reconnecting`, `Error(reason)`,
+`Ending`. Each state maps to a MaterialShape + colour role + earcon/haptic.
+
+Session lifecycle details:
+- Setup: model, voice, language hint, system instruction (persona + memories + date/time/
+  locale + custom instructions), tools for enabled + lock-state-allowed set, input/output
+  transcription on, context window compression on, session resumption on.
+- Lock state changes mid-session → `send_context_update` swaps the tool set.
+- GoAway / network drop → reconnect with the latest resumption handle; captions say so.
+- Thinking escalation: thinking level is part of setup → reconnect with resumption handle
+  and new level (VERIFY whether it can change mid-session).
+- NON_BLOCKING tools use response scheduling: search results `WHEN_IDLE`, agent runs
+  `WHEN_IDLE`, confirmations `INTERRUPT`, background bookkeeping `SILENT`.
+
+## Milestones
+
+1. **Spike**: raw voice loop on the GrapheneOS phone: key in settings, connect `gemini-4-live`,
+   mic → model → speaker, barge-in, transcription. Answers the VERIFY items (kotlin-genai on
+   Android, Google grounding + functions, thinking level change, voices API previews).
+2. **Assistant shell**: VoiceInteractionService, sheet UI with presence shape + captions,
+   state machine, silence timeout, foreground service, lock-screen limits.
+3. **Search**: Exa tools, source cards, cost tracking, Google grounding setting.
+4. **History & memory**: Room, history screen (adaptive), memory tools, export/import.
+5. **Vision**: camera, one-shot screen, continuous screen share, Proactive Video toggle.
+6. **Device actions**: timers/alarms/reminders, apps/links/maps, calls/SMS/share, media/device.
+7. **Accessibility agent**: phone control with the confirmation gate and global stop.
+8. **MCP client**: server config, allowlists, dynamic tools.
+9. **Onboarding, settings polish, debug panel, release CI** (GMS-free check, signed tag builds).
+
+## Open items
+- None. Remaining unknowns are the VERIFY items, answered by milestone 1 (spike).
