@@ -13,7 +13,7 @@ kotlin {
 }
 
 dependencies {
-    implementation(project(":core:t3"))
+    api(project(":core:t3")) // T3Access exposes :core:t3 types
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)

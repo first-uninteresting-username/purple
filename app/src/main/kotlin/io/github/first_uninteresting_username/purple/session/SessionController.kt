@@ -37,6 +37,7 @@ import io.github.first_uninteresting_username.purple.feature.sheet.CaptionLine
 import io.github.first_uninteresting_username.purple.feature.sheet.SheetUiState
 import io.github.first_uninteresting_username.purple.feature.sheet.SourceCard
 import io.github.first_uninteresting_username.purple.feature.sheet.Speaker
+import io.github.first_uninteresting_username.purple.feature.sheet.TextCard
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
@@ -93,6 +94,7 @@ class SessionController(
         val sources: List<SourceCard> = emptyList(),
         /** Gemini + Exa spend of this session, USD. */
         val costUsd: Double = 0.0,
+        val card: TextCard? = null,
     )
 
     private val machine = SessionStateMachine()
@@ -341,6 +343,22 @@ class SessionController(
     }
 
     /** Exa search results → source cards (newest first, deduplicated by URL). */
+    /** Shows a longer text in the sheet (the model speaks a summary). */
+    fun showCard(title: String, text: String) = extras.update { it.copy(card = TextCard(title, text)) }
+
+    fun dismissCard() = extras.update { it.copy(card = null) }
+
+    /**
+     * Tells the model something happened outside the conversation (a T3 Code thread finished…) so
+     * it says it out loud; shown as the sheet notice too. Ignored when no session is live.
+     */
+    fun announce(notice: String, forModel: String) {
+        val session = live ?: return
+        if (!state.value.phase.isLive) return
+        extras.update { it.copy(notice = notice) }
+        scope.launch { runCatching { session.sendText(forModel) } }
+    }
+
     fun showSources(sources: List<SourceCard>) {
         extras.update { x -> x.copy(sources = (sources + x.sources).distinctBy { it.url }.take(MAX_SOURCES)) }
     }
@@ -404,6 +422,7 @@ class SessionController(
         muted = x.muted,
         thinkingHarder = x.thinkingHarder,
         cost = ExaWiring.costLabel(x.costUsd),
+        card = x.card,
     )
 
     private fun Map<String, Int>.toModalities(): Map<Modality, Int> =

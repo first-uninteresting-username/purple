@@ -32,7 +32,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * ("continues like a call", PLAN.md "Audio & lifecycle"): while a session is active the
  * [SessionForegroundService] runs, and lock-state changes are forwarded to the controller.
  */
-class AssistantHost(private val context: Context, container: AppContainer) {
+class AssistantHost(private val context: Context, private val container: AppContainer) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
     private val vibrator = context.getSystemService(Vibrator::class.java)
@@ -95,6 +95,7 @@ class AssistantHost(private val context: Context, container: AppContainer) {
 
     private fun onSessionIdle() {
         SessionForegroundService.stop(context)
+        container.onSessionIdle()
         if (receiverRegistered) {
             context.unregisterReceiver(lockReceiver)
             receiverRegistered = false

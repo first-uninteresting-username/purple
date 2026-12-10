@@ -9,6 +9,13 @@ import java.util.Locale
 
 /** User-facing texts for session failures and notices (PLAN.md "Failures"). */
 object SessionMessages {
+    /** Sheet notice for a watched T3 Code thread. */
+    fun t3Notice(n: io.github.first_uninteresting_username.purple.core.t3.ThreadNotice): String = when (n) {
+        is io.github.first_uninteresting_username.purple.core.t3.ThreadNotice.Finished -> "T3: “${n.thread.title}” finished"
+        is io.github.first_uninteresting_username.purple.core.t3.ThreadNotice.Stopped -> "T3: “${n.thread.title}” stopped"
+        is io.github.first_uninteresting_username.purple.core.t3.ThreadNotice.NeedsAnswer -> "T3: “${n.thread.title}” needs your answer"
+    }
+
     fun reason(f: LiveFailure): ErrorReason = when (f) {
         LiveFailure.InvalidKey -> ErrorReason.InvalidKey
         LiveFailure.ModelUnavailable -> ErrorReason.ModelUnavailable

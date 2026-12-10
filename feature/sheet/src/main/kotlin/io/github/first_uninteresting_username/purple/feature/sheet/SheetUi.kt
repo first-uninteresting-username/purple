@@ -2,6 +2,9 @@
 
 package io.github.first_uninteresting_username.purple.feature.sheet
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -69,7 +72,11 @@ data class SheetUiState(
     val thinkingHarder: Boolean = false,
     /** Running cost of this conversation ("$0.004 this conversation"); null = not shown. */
     val cost: String? = null,
+    /** A longer text the model summarizes aloud (e.g. a T3 Code thread's latest reply). */
+    val card: TextCard? = null,
 )
+
+data class TextCard(val title: String, val text: String)
 
 data class SheetActions(
     val onMute: (Boolean) -> Unit = {},
@@ -82,6 +89,7 @@ data class SheetActions(
     val onDecline: () -> Unit = {},
     val onRetry: () -> Unit = {},
     val onOpenSource: (String) -> Unit = {},
+    val onDismissCard: () -> Unit = {},
     /** Tap the shape to interrupt the model. */
     val onTapShape: () -> Unit = {},
 )
@@ -121,10 +129,29 @@ fun AssistantSheet(
             Captions(state.captions)
             state.confirmation?.let { ConfirmChip(it, actions) }
             SourceCards(state.sources, actions.onOpenSource)
+            state.card?.let { ReplyCard(it, actions.onDismissCard) }
             SheetToolbar(state, actions)
             state.cost?.let {
                 Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+    }
+}
+
+/** Full text the model only summarizes aloud; scrolls, dismissible. */
+@Composable
+fun ReplyCard(card: TextCard, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.material3.OutlinedCard(modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(card.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close") }
+            }
+            Text(
+                card.text,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+            )
         }
     }
 }

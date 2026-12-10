@@ -40,6 +40,7 @@ fun SessionOverlay(controller: SessionController, onDismiss: () -> Unit, onOpenU
             onDecline = { controller.resolveConfirmation(ConfirmationDecision.Denied) },
             onRetry = controller::retry,
             onOpenSource = onOpenUrl,
+            onDismissCard = controller::dismissCard,
             onTapShape = controller::tapShape,
         )
     }

@@ -32,7 +32,9 @@ import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 import io.github.first_uninteresting_username.purple.core.audio.device.ClipPlayer
 import io.github.first_uninteresting_username.purple.core.live.catalog.FileVoicePreviewCache
+import io.github.first_uninteresting_username.purple.core.t3.T3Credentials
 import io.github.first_uninteresting_username.purple.core.t3.T3HttpClient
+import io.github.first_uninteresting_username.purple.session.T3Wiring
 import io.github.first_uninteresting_username.purple.core.tools.exa.ExaClient
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -64,14 +66,20 @@ class AppContainer(private val context: Context) {
     @Volatile private var exaKey: String? = null
     @Volatile private var monthlyCap: Double? = null
 
+    @Volatile private var t3: T3Wiring? = null
+
     /** Called by [SessionController] for each session; also refreshes cached keys. */
-    private suspend fun sessionConfig(exa: ExaTools): SessionConfig {
+    private suspend fun sessionConfig(exa: ExaTools, controller: () -> SessionController, scope: CoroutineScope): SessionConfig {
         val s = settings.current()
         geminiKey = keys.get(ApiKeyKind.GEMINI)
         exaKey = keys.get(ApiKeyKind.EXA)
         monthlyCap = s.monthlyCapUsd
         if (geminiKey.isNullOrBlank()) throw SessionSetupException(ErrorReason.InvalidKey, SessionMessages.NO_GEMINI_KEY)
-        val tools = if (exaKey.isNullOrBlank()) emptyList() else exa.all
+        t3?.close()
+        t3 = keys.get(ApiKeyKind.T3_CREDENTIAL)?.let(T3Credentials::decode)
+            ?.takeUnless { it.expired(System.currentTimeMillis()) }
+            ?.let { T3Wiring(scope, http, it, controller) }
+        val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty()
         val registry = ToolRegistry(tools).withEnabled(s.disabledTools.associateWith { false })
         return SessionConfig(
             input = SetupInput(
@@ -111,7 +119,7 @@ class AppContainer(private val context: Context) {
             scope = scope,
             connector = GenAiLiveConnector(apiKey = { geminiKey }),
             audio = AndroidAssistantAudio(context),
-            config = { sessionConfig(exa) },
+            config = { sessionConfig(exa, { controller }, scope) },
             costTracker = costTracker,
             lockState = { keyguard.isKeyguardLocked },
             unlocker = unlocker,
@@ -139,6 +147,12 @@ class AppContainer(private val context: Context) {
     )
 
     val t3Http = T3HttpClient(http)
+
+    /** Session ended: close the T3 Code link (watching is per session). */
+    fun onSessionIdle() {
+        t3?.close()
+        t3 = null
+    }
 
     suspend fun hasGeminiKey(): Boolean = keys.isSet(ApiKeyKind.GEMINI).first()
 }
