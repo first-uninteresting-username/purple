@@ -105,11 +105,28 @@ class AppContainer(private val context: Context) {
 
     /** Built-in tool names for the per-tool toggles in settings. */
     val builtInToolNames: List<String> by lazy {
-        (sessionTools.all + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + weatherTools.all).map { it.spec.name } +
+        (sessionTools.all + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + weatherTools.all + codeTools.all).map { it.spec.name } +
             listOf("quick_search", "search", "read_url", "research", "t3_list_threads", "t3_read_thread", "t3_send_message", "t3_start_thread")
     }
 
     val debugLog = DebugLog()
+
+    /** run_code: one JavaScript sandbox per session, connected on the first call, closed when the session ends. */
+    private val codeRunner = io.github.first_uninteresting_username.purple.core.tools.code.CodeRunner(
+        engine = { io.github.first_uninteresting_username.purple.session.AndroidJsEngine.connect(context) },
+    )
+    private val codeTools = io.github.first_uninteresting_username.purple.core.tools.code.CodeTools(codeRunner)
+
+    /** Whether this phone's WebView offers every sandbox feature run_code needs; checked once per process. */
+    @Volatile private var codeSupported: Boolean? = null
+
+    private suspend fun checkCodeSupport() {
+        if (codeSupported != null) return
+        // Not cached on a timeout: the next session checks again.
+        kotlinx.coroutines.withTimeoutOrNull(3_000) {
+            runCatching { io.github.first_uninteresting_username.purple.session.AndroidJsEngine.probe(context) }.getOrDefault(false)
+        }?.let { codeSupported = it }
+    }
 
     /** Open-Meteo weather; the phone's location comes with the location tool (not built yet: null). */
     private val weatherTools by lazy {
@@ -123,7 +140,8 @@ class AppContainer(private val context: Context) {
 
     private suspend fun registry(exa: ExaTools, mcpTools: List<io.github.first_uninteresting_username.purple.core.tools.Tool>): ToolRegistry {
         val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty() + memoryTools.all +
-            screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + weatherTools.all + mcpTools
+            screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + weatherTools.all + mcpTools +
+            (if (codeSupported == true) codeTools.all else emptyList())
         val s = settings.current()
         val scoped = if (s.lockScreenScope == LockScreenScope.EVERYTHING_REQUIRES_UNLOCK) tools.map { it.requiringUnlock() } else tools
         // Closing Purple always works, locked or not.
@@ -207,6 +225,7 @@ class AppContainer(private val context: Context) {
             ?.takeUnless { it.expired(System.currentTimeMillis()) }
             ?.let { T3Wiring(scope, http, it, controller) }
         sessionExa = exa
+        checkCodeSupport()
         val registry = registry(exa, mcp.tools())
         return SessionConfig(
             input = SetupInput(
@@ -293,6 +312,7 @@ class AppContainer(private val context: Context) {
     fun onSessionIdle() {
         t3?.close()
         t3 = null
+        codeRunner.close()
         cleanHistory()
     }
 

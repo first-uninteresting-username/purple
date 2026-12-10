@@ -10,7 +10,8 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   Fast default (`thinking_level` omitted/MINIMAL: BLOCKING + NON_BLOCKING tools, response
   scheduling SILENT/WHEN_IDLE/INTERRUPT) or LOW/MEDIUM/HIGH (NON_BLOCKING only, track
   `server_content.interaction_status`). 128k context, >2,000 preset voices, Proactive Video,
-  `send_context_update` for mid-session system instruction/tool changes.
+  `send_context_update` for mid-session system instruction/tool changes. Built-in code
+  execution, URL context and structured output are not supported.
 - Session limits: connection ~10 min (GoAway ~60 s before), audio-only 15 min, audio+video 2 min,
   unless context window compression + session resumption are used.
 - Android SDKs: Firebase AI Logic Live (preview; docs list `gemini-3.8-live`, not 4 yet) or
@@ -113,7 +114,19 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   or coordinates). Current conditions + hourly + daily forecast for a named place, or without one
   the user's location from the location tool. Units from the device locale (metric unless US,
   Liberia, Myanmar). Allowed on the lock screen, no confirmation.
-- Code execution tool: planned, language not decided; not built yet.
+- Code execution (user, 2026-12-10): Live has no built-in code execution, so `run_code(code)`
+  replaces it: JavaScript in androidx.javascriptengine 1.1.1 (latest stable; `JavaScriptSandbox`,
+  WebView's V8 in a separate process, no network or files). Declared only if
+  `JavaScriptSandbox.isSupported()` and the sandbox has PROMISE_RETURN, ISOLATE_MAX_HEAP_SIZE,
+  CONSOLE_MESSAGING and ISOLATE_TERMINATION (checked once per app process at the first session).
+  One sandbox per session (connected on the first call, closed when the session ends), a fresh
+  isolate per call with a 64 MB heap, 5 s timeout (the isolate is closed, which stops the script),
+  value and console output cut to 4,000 characters each. Running out of memory kills the sandbox;
+  the next call connects a new one. The code runs inside a wrapper: indirect eval (value of the last
+  expression), a returned Promise is awaited, and the value (strings as is, else JSON) or the error
+  comes back as JSON. Result to the model: value + type + console, or the error + console.
+  The description steers the model to it for arithmetic, unit/currency conversion (rates from
+  search), date maths and text processing instead of mental math. No confirmation; lock screen OK.
 - v1 actions: timers/alarms/reminders, open apps & links (incl. Maps navigation), calls &
   messages (contacts lookup, call, draft message).
 - Confirmation: reads are silent; anything that sends/creates/deletes/calls/spends asks by voice

@@ -317,7 +317,12 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   (°C, km/h, mm); geocoding language = device language. Lock screen OK, no confirm, Search
   presentation. Without a place it uses the location source, which is `{ null }` until
   `get_location` is built (the tool then says to ask which place).
-- Code execution tool: announced by the user, language undecided; not built.
+- B7: `run_code` (PLAN.md "Code execution"): `CodeRunner` + `CodeTools` in pure-JVM `:core:tools`
+  behind `JsEngine`/`JsIsolate`, unit-tested with a fake engine (timeout closes the isolate and
+  keeps the engine, truncation, error mapping, reconnect after out-of-memory / dead sandbox, fresh
+  isolate per call). `AndroidJsEngine` in `:app` maps the library's exceptions; console messages
+  are collected with a 50 ms grace after the result (they arrive over IPC). Support is probed
+  once per process (3 s cap, not cached on timeout).
 - The earlier question "thinking escalation reseeds instead of resuming, OK?" is settled: the
   user's brief for this batch builds on it.
 
@@ -371,6 +376,12 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 - Onboarding on a fresh install; settings toggles take effect next session.
 
 ### Next batch (feat/next-batch)
+- run_code: "what's 17.5% of 2,340", "how many days until 24 June", "convert 250 euros to złoty"
+  (search for the rate, then compute), "how many words in this text": the model calls run_code
+  (debug panel) and answers exactly. Works on the lock screen. Ask for an endless loop ("run
+  while(true){}"): it stops after 5 s and Purple says so; the next calculation works. Check
+  the WebView on the phone (Vanadium's WebView on GrapheneOS) supports the sandbox: if it
+  doesn't, run_code is absent from the tool list (debug panel / per-tool toggles still list it).
 - Weather: "what's the weather in Kraków", "will it rain tomorrow in Gdańsk", "weather this
   weekend in Berlin": metric units, sensible conditions; works on the lock screen. "What's the
   weather" with no place asks which place until the location tool exists, then uses it.
