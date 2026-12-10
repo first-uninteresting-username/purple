@@ -28,6 +28,7 @@ include(
     ":core:audio",
     ":core:vision",
     ":core:tools",
+    ":core:t3",
     ":core:data",
     ":feature:sheet",
     ":feature:history",
