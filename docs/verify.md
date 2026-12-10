@@ -105,6 +105,11 @@ Gaps vs the raw protocol:
   `costDollars {total, search, agentCompute, emails, phoneNumbers}`. `output.text` contains Markdown
   (bold, links): strip before handing it to the voice model / captions.
 - Auth header `x-api-key` works for all endpoints.
+- Key check (D1c, `tools/verify/f_exa_key_check.py`, 2026-12-10): `POST /search` with body `{}` is
+  authenticated before validation: valid key → 400 `INVALID_REQUEST_BODY`, bogus key → 401
+  `INVALID_API_KEY`; nothing is billed. `GET /api-keys` is 404. The cheapest billed alternative is
+  `/contents` with one URL ($0.001). Settings uses the free probe; out-of-credits (402) may only
+  show on the first real search.
 
 ## Extra: Live `usageMetadata` (gemini-4-live)
 

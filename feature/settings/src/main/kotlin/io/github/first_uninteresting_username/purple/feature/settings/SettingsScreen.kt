@@ -1,6 +1,7 @@
 package io.github.first_uninteresting_username.purple.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -49,13 +52,25 @@ data class SettingsUiState(
     val geminiKeySet: Boolean = false,
     val geminiCheck: KeyCheck = KeyCheck.NotChecked,
     val exaKeySet: Boolean = false,
+    val exaCheck: KeyCheck = KeyCheck.NotChecked,
     val model: String = "gemini-4-live",
     val models: List<LiveModel> = emptyList(),
     /** null = the model's default voice. */
     val voice: String? = null,
     val voices: List<Voice> = emptyList(),
     val voicesLoading: Boolean = false,
+    /** The voice preview being generated/played, if any. */
+    val preview: VoicePreview? = null,
 )
+
+/** A voice preview in the picker (short Live session per voice, cached; docs/verify.md (c)). */
+data class VoicePreview(val voiceId: String, val status: Status) {
+    sealed interface Status {
+        data object Loading : Status
+        data object Playing : Status
+        data class Failed(val message: String) : Status
+    }
+}
 
 data class SettingsActions(
     val onSaveGeminiKey: (String) -> Unit = {},
@@ -64,6 +79,7 @@ data class SettingsActions(
     val onClearExaKey: () -> Unit = {},
     val onModel: (String) -> Unit = {},
     val onVoice: (String?) -> Unit = {},
+    val onPreviewVoice: (String) -> Unit = {},
     val onBack: () -> Unit = {},
 )
 
@@ -80,12 +96,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
         KeySection(
             title = "Gemini API key",
             isSet = state.geminiKeySet,
-            status = when (val c = state.geminiCheck) {
-                KeyCheck.NotChecked -> null
-                KeyCheck.Checking -> "Checking…"
-                KeyCheck.Valid -> "Key works"
-                is KeyCheck.Failed -> c.message
-            },
+            status = keyStatus(state.geminiCheck),
             hint = "From Google AI Studio (aistudio.google.com/apikey), on a billing-enabled project.",
             onSave = actions.onSaveGeminiKey,
             onClear = actions.onClearGeminiKey,
@@ -93,7 +104,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
         KeySection(
             title = "Exa API key",
             isSet = state.exaKeySet,
-            status = null,
+            status = keyStatus(state.exaCheck),
             hint = "From dashboard.exa.ai. Optional: without it Purple has no web search.",
             onSave = actions.onSaveExaKey,
             onClear = actions.onClearExaKey,
@@ -101,8 +112,15 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
         HorizontalDivider()
         ModelSection(state.model, state.models, actions.onModel)
         HorizontalDivider()
-        VoiceSection(state.voice, state.voices, state.voicesLoading, actions.onVoice)
+        VoiceSection(state.voice, state.voices, state.voicesLoading, state.preview, actions.onVoice, actions.onPreviewVoice)
     }
+}
+
+private fun keyStatus(c: KeyCheck): String? = when (c) {
+    KeyCheck.NotChecked -> null
+    KeyCheck.Checking -> "Checking…"
+    KeyCheck.Valid -> "Key works"
+    is KeyCheck.Failed -> c.message
 }
 
 @Composable
@@ -150,12 +168,22 @@ private fun ModelSection(model: String, models: List<LiveModel>, onModel: (Strin
 }
 
 @Composable
-private fun VoiceSection(voice: String?, voices: List<Voice>, loading: Boolean, onVoice: (String?) -> Unit) {
+private fun VoiceSection(
+    voice: String?,
+    voices: List<Voice>,
+    loading: Boolean,
+    preview: VoicePreview?,
+    onVoice: (String?) -> Unit,
+    onPreview: (String) -> Unit,
+) {
     var query by rememberSaveable { mutableStateOf("") }
     val shown = remember(voices, query) { VoiceSearch.filter(voices, query) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Voice", style = MaterialTheme.typography.titleMedium)
         Text("Current: " + (voice?.let { id -> voices.firstOrNull { it.id == id }?.displayName ?: id } ?: "model default"))
+        (preview?.status as? VoicePreview.Status.Failed)?.let {
+            Text("Preview failed: ${it.message}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
         when {
             loading -> Text("Loading voices…")
             voices.isEmpty() -> Text("Save a working Gemini key to load voices.", style = MaterialTheme.typography.bodySmall)
@@ -168,7 +196,22 @@ private fun VoiceSection(voice: String?, voices: List<Voice>, loading: Boolean, 
                     item { ChoiceRow("Model default", selected = voice == null) { onVoice(null) } }
                     items(shown, key = { it.id }) { v ->
                         val details = listOfNotNull(v.languageCode?.let { l -> v.regionCode?.let { "$l-$it" } ?: l }, v.gender, v.description).joinToString(" · ")
-                        ChoiceRow("${v.displayName} — $details", selected = v.id == voice) { onVoice(v.id) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                ChoiceRow("${v.displayName} — $details", selected = v.id == voice) { onVoice(v.id) }
+                            }
+                            val status = preview?.takeIf { it.voiceId == v.id }?.status
+                            TextButton(onClick = { onPreview(v.id) }, enabled = status != VoicePreview.Status.Loading) {
+                                Text(
+                                    when (status) {
+                                        VoicePreview.Status.Loading -> "Loading…"
+                                        VoicePreview.Status.Playing -> "Playing"
+                                        else -> "Play"
+                                    },
+                                    modifier = Modifier.semantics { contentDescription = "Preview ${v.displayName}" },
+                                )
+                            }
+                        }
                     }
                 }
             }

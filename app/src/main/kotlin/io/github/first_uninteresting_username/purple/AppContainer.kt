@@ -30,6 +30,10 @@ import java.time.Clock
 import java.time.ZonedDateTime
 import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
+import io.github.first_uninteresting_username.purple.core.audio.device.ClipPlayer
+import io.github.first_uninteresting_username.purple.core.live.catalog.FileVoicePreviewCache
+import io.github.first_uninteresting_username.purple.core.tools.exa.ExaClient
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import okhttp3.OkHttpClient
@@ -114,6 +118,23 @@ class AppContainer(private val context: Context) {
         )
         return controller
     }
+
+    private val clipPlayer = ClipPlayer()
+
+    /** The settings screen's state holder (one per screen visit). */
+    fun newSettingsHolder(scope: CoroutineScope) = SettingsHolder(
+        scope = scope,
+        settings = settings,
+        keys = keys,
+        catalog = catalog,
+        exaKeyCheck = { key -> ExaClient(http, apiKey = { null }).checkKey(key) },
+        liveConnector = { key -> GenAiLiveConnector(apiKey = { key }) },
+        previewCache = FileVoicePreviewCache(File(context.cacheDir, "voice-previews")),
+        clips = object : ClipOutput {
+            override fun play(pcm24k: ByteArray) = clipPlayer.play(pcm24k)
+            override fun stop() = clipPlayer.stop()
+        },
+    )
 
     suspend fun hasGeminiKey(): Boolean = keys.isSet(ApiKeyKind.GEMINI).first()
 }

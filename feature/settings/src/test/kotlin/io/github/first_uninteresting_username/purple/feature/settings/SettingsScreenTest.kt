@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -27,6 +28,7 @@ class SettingsScreenTest {
         onSaveExaKey = { events += "exa:$it" },
         onModel = { events += "model:$it" },
         onVoice = { events += "voice:$it" },
+        onPreviewVoice = { events += "preview:$it" },
     )
 
     private fun show(state: SettingsUiState) = compose.setContent {
@@ -57,5 +59,31 @@ class SettingsScreenTest {
         show(SettingsUiState(voices = listOf(Voice("kore", "Kore", "en", "US", null, "female", "Firm"))))
         compose.onNodeWithText("Kore — en-US · female · Firm").performClick()
         assertThat(events).containsExactly("voice:kore")
+    }
+
+    @Config(qualifiers = "w411dp-h2400dp")
+    @Test fun `previewing a voice does not select it`() {
+        show(SettingsUiState(voices = listOf(Voice("kore", "Kore", "en", "US", null, "female", "Firm"))))
+        compose.onNodeWithContentDescription("Preview Kore").performClick()
+        assertThat(events).containsExactly("preview:kore")
+    }
+
+    @Config(qualifiers = "w411dp-h2400dp")
+    @Test fun `preview loading and failure are shown`() {
+        val kore = Voice("kore", "Kore", "en", "US", null, "female", "Firm")
+        show(SettingsUiState(voices = listOf(kore), preview = VoicePreview("kore", VoicePreview.Status.Loading)))
+        compose.onNodeWithText("Loading…").assertExists()
+    }
+
+    @Config(qualifiers = "w411dp-h2400dp")
+    @Test fun `preview failure is shown`() {
+        val kore = Voice("kore", "Kore", "en", "US", null, "female", "Firm")
+        show(SettingsUiState(voices = listOf(kore), preview = VoicePreview("kore", VoicePreview.Status.Failed("timed out"))))
+        compose.onNodeWithText("Preview failed: timed out").assertExists()
+    }
+
+    @Test fun `exa key status is shown`() {
+        show(SettingsUiState(exaKeySet = true, exaCheck = KeyCheck.Failed("Exa rejected this key.")))
+        compose.onNodeWithText("Exa rejected this key.").assertExists()
     }
 }

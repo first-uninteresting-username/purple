@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
                     var talking by remember { mutableStateOf(false) }
                     var showSettings by rememberSaveable { mutableStateOf(false) }
                     if (showSettings) {
-                        val settings = remember { SettingsHolder(lifecycleScope, container.settings, container.keys, container.catalog).also { it.refreshCatalog() } }
+                        val settings = remember { container.newSettingsHolder(lifecycleScope).also { it.refreshCatalog(); it.checkExaKey() } }
                         val state by settings.state.collectAsStateWithLifecycle()
                         BackHandler { showSettings = false }
                         SettingsScreen(state, settings.actions.copy(onBack = { showSettings = false }), Modifier.safeDrawingPadding())
