@@ -80,6 +80,7 @@ class SessionForegroundService : Service() {
         capturer?.stop()
         startForeground(ID, notification(muted = host.controller.ui.value.muted), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         val projection = getSystemService(android.media.projection.MediaProjectionManager::class.java).getMediaProjection(resultCode, data)
+            ?: run { host.controller.setScreenSharing(false); return }
         val metrics = resources.displayMetrics
         val bounds = getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
         capturer = io.github.first_uninteresting_username.purple.core.vision.ScreenCapturer(
