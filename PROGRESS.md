@@ -44,7 +44,7 @@ each section.
       on tool calls, feeds `CostTracker`, builds `SheetUiState`, silence timeout (PLAN.md "Overlay &
       session"), lock-state tool filtering via `send_context_update`. DI wiring (pick one, note it).
       Unit tests with a fake `LiveSession`.
-- [ ] N11 Assistant shell: VoiceInteractionService + VoiceInteractionSessionService (ROLE_ASSISTANT),
+- [x] N11 Assistant shell: VoiceInteractionService + VoiceInteractionSessionService (ROLE_ASSISTANT),
       the sheet hosted in the session window, foreground service (microphone type) with ongoing
       notification (mute / end), mic permission request. Launcher activity opens a minimal screen.
 - [ ] N12 Minimal key + model settings screen (Gemini key, Exa key, Live model, voice) backed by
@@ -113,6 +113,15 @@ each section.
   said while connecting is kept and sent once the session is up. Cost rows have no conversation id
   yet (history is milestone 4). Missing Gemini key = InvalidKey error with "add your key" text.
   Cap crossings show as the sheet notice. Exa tools are only registered when an Exa key is set.
+- N11: the session is owned by `AssistantHost` (process-wide), not by the assistant window, so it
+  survives hiding the window / locking ("like a call"); `SessionForegroundService` (microphone
+  type) runs while the session isn't Idle. The platform requires a `recognitionService` in the
+  voice-interaction metadata (VoiceInteractionServiceInfo), so a stub `RecognitionService` that
+  always errors is shipped. ROLE_ASSISTANT is `requestable="false"` (PermissionController
+  roles.xml), so the launcher opens `Settings.ACTION_VOICE_INPUT_SETTINGS` instead. Lock changes
+  mid-session come from SCREEN_OFF (secure device → treated as locked) / USER_PRESENT broadcasts.
+  Personal tools on the lock screen launch `UnlockActivity` (requestDismissKeyguard). Earcons are
+  not built yet: earcon effects vibrate a click for now; tool start = haptic tick.
 
 ## Stubbed / not started (outside N1–N8)
 - Empty modules: `:core:audio`, `:core:vision`, `:a11yservice`, `:feature:history`,
