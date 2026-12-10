@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      record_screenshots:
+        description: "Re-record screenshot baselines (download the 'screenshots' artifact and commit it)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: No Google Play services / Firebase in any dependency graph
+        run: tools/ci/check-no-gms.sh
+
+      - name: Build
+        run: ./gradlew --stacktrace assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: purple-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 30
+
+      - name: Unit tests
+        run: ./gradlew --stacktrace test
+
+      # Baselines: feature/sheet/src/test/screenshots, recorded on CI (fonts/rendering differ
+      # elsewhere). After an intended UI change: run this workflow manually with
+      # record_screenshots=true, then commit the 'screenshots' artifact over the baselines.
+      - name: Screenshots (verify against baselines)
+        if: ${{ !inputs.record_screenshots }}
+        run: ./gradlew --stacktrace :feature:sheet:verifyRoborazziDebug
+
+      - name: Screenshots (record new baselines)
+        if: ${{ inputs.record_screenshots }}
+        run: ./gradlew --stacktrace :feature:sheet:recordRoborazziDebug
+
+      - name: Upload recorded screenshots
+        if: ${{ inputs.record_screenshots }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: feature/sheet/src/test/screenshots/
+          retention-days: 14
+
+      - name: Lint
+        run: ./gradlew --stacktrace :app:lintDebug
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: |
+            **/build/reports/
+            **/build/test-results/
+            **/build/outputs/roborazzi/
+          retention-days: 7

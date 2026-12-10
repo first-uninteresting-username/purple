@@ -1,0 +1,71 @@
+package io.github.first_uninteresting_username.purple.core.live.session
+
+import io.github.first_uninteresting_username.purple.core.tools.ModelToolCaps
+
+/**
+ * What a Live model supports (PLAN.md "Models"). Known models ship profiles; unknown models get
+ * [conservative] defaults: blocking tools, no thinking config, reconnect for changes.
+ */
+data class CapabilityProfile(
+    val thinkingLevels: Set<ThinkingLevel>,
+    val nonBlockingTools: Boolean,
+    val responseScheduling: Boolean,
+    val contextUpdate: Boolean,
+    val proactiveVideo: Boolean,
+    val googleSearch: Boolean,
+    /** Google Search grounding and function tools in one session (unverified, docs/verify.md (a)). */
+    val groundingWithFunctions: Boolean,
+    val voicesApi: Boolean,
+) {
+    fun supportsThinking(level: ThinkingLevel?) = level == null || level in thinkingLevels
+
+    /** Tool rules for the effective thinking level (LOW+ = NON_BLOCKING only, no scheduling). */
+    fun toolCaps(level: ThinkingLevel?): ModelToolCaps = when {
+        !nonBlockingTools -> ModelToolCaps.Conservative
+        isThinkingMode(level) -> ModelToolCaps.ThinkingMode
+        else -> ModelToolCaps.FastMode.copy(schedulingSupported = responseScheduling)
+    }
+
+    companion object {
+        val Gemini4Live = CapabilityProfile(
+            thinkingLevels = ThinkingLevel.entries.toSet(),
+            nonBlockingTools = true,
+            responseScheduling = true,
+            contextUpdate = true,
+            proactiveVideo = true,
+            googleSearch = true,
+            groundingWithFunctions = true,
+            voicesApi = true,
+        )
+
+        val conservative = CapabilityProfile(
+            thinkingLevels = emptySet(), nonBlockingTools = false, responseScheduling = false, contextUpdate = false,
+            proactiveVideo = false, googleSearch = true, groundingWithFunctions = false, voicesApi = false,
+        )
+
+        private val known = mapOf("gemini-4-live" to Gemini4Live)
+
+        fun forModel(model: String): CapabilityProfile = known[model.removePrefix("models/")] ?: conservative
+
+        fun isThinkingMode(level: ThinkingLevel?) = level != null && level != ThinkingLevel.MINIMAL
+    }
+}
+
+/** How to move a running session to another thinking level (docs/verify.md (b)). */
+enum class ThinkingSwitch {
+    /** Same mode (MINIMAL↔omitted, or among LOW/MEDIUM/HIGH): reconnect with the resumption handle. */
+    Resume,
+    /** Crossing MINIMAL↔thinking: the server refuses to resume; new session seeded with the transcript. */
+    Reseed,
+    None;
+
+    companion object {
+        fun plan(from: ThinkingLevel?, to: ThinkingLevel?): ThinkingSwitch = when {
+            effective(from) == effective(to) -> None
+            CapabilityProfile.isThinkingMode(from) == CapabilityProfile.isThinkingMode(to) -> Resume
+            else -> Reseed
+        }
+
+        private fun effective(l: ThinkingLevel?) = l ?: ThinkingLevel.MINIMAL
+    }
+}

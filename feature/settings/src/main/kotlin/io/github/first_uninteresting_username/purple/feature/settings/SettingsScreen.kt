@@ -1,0 +1,189 @@
+package io.github.first_uninteresting_username.purple.feature.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import io.github.first_uninteresting_username.purple.core.live.catalog.LiveModel
+import io.github.first_uninteresting_username.purple.core.live.catalog.Voice
+import io.github.first_uninteresting_username.purple.core.live.catalog.VoiceSearch
+
+/** Result of checking the Gemini key with a models list call. */
+sealed interface KeyCheck {
+    data object NotChecked : KeyCheck
+    data object Checking : KeyCheck
+    data object Valid : KeyCheck
+    data class Failed(val message: String) : KeyCheck
+}
+
+/** Minimal settings for phone testing (PLAN.md "Settings"): keys, Live model, voice. */
+data class SettingsUiState(
+    val geminiKeySet: Boolean = false,
+    val geminiCheck: KeyCheck = KeyCheck.NotChecked,
+    val exaKeySet: Boolean = false,
+    val model: String = "gemini-4-live",
+    val models: List<LiveModel> = emptyList(),
+    /** null = the model's default voice. */
+    val voice: String? = null,
+    val voices: List<Voice> = emptyList(),
+    val voicesLoading: Boolean = false,
+)
+
+data class SettingsActions(
+    val onSaveGeminiKey: (String) -> Unit = {},
+    val onClearGeminiKey: () -> Unit = {},
+    val onSaveExaKey: (String) -> Unit = {},
+    val onClearExaKey: () -> Unit = {},
+    val onModel: (String) -> Unit = {},
+    val onVoice: (String?) -> Unit = {},
+    val onBack: () -> Unit = {},
+)
+
+@Composable
+fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Settings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = actions.onBack) { Text("Done") }
+        }
+        KeySection(
+            title = "Gemini API key",
+            isSet = state.geminiKeySet,
+            status = when (val c = state.geminiCheck) {
+                KeyCheck.NotChecked -> null
+                KeyCheck.Checking -> "Checking…"
+                KeyCheck.Valid -> "Key works"
+                is KeyCheck.Failed -> c.message
+            },
+            hint = "From Google AI Studio (aistudio.google.com/apikey), on a billing-enabled project.",
+            onSave = actions.onSaveGeminiKey,
+            onClear = actions.onClearGeminiKey,
+        )
+        KeySection(
+            title = "Exa API key",
+            isSet = state.exaKeySet,
+            status = null,
+            hint = "From dashboard.exa.ai. Optional: without it Purple has no web search.",
+            onSave = actions.onSaveExaKey,
+            onClear = actions.onClearExaKey,
+        )
+        HorizontalDivider()
+        ModelSection(state.model, state.models, actions.onModel)
+        HorizontalDivider()
+        VoiceSection(state.voice, state.voices, state.voicesLoading, actions.onVoice)
+    }
+}
+
+@Composable
+private fun KeySection(title: String, isSet: Boolean, status: String?, hint: String, onSave: (String) -> Unit, onClear: () -> Unit) {
+    var draft by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(if (isSet) "Saved (encrypted on this device)" else "Not set", style = MaterialTheme.typography.bodyMedium)
+        status?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it.trim() },
+            label = { Text(if (isSet) "Replace key" else "Paste key") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onSave(draft); draft = "" }, enabled = draft.isNotBlank()) { Text("Save $title") }
+            if (isSet) TextButton(onClick = onClear) { Text("Remove") }
+        }
+    }
+}
+
+@Composable
+private fun ModelSection(model: String, models: List<LiveModel>, onModel: (String) -> Unit) {
+    var custom by rememberSaveable { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Live model", style = MaterialTheme.typography.titleMedium)
+        val ids = (listOf(model) + models.map { it.id }).distinct()
+        ids.forEach { id ->
+            val label = models.firstOrNull { it.id == id }?.displayName?.let { "$it ($id)" } ?: id
+            ChoiceRow(label, selected = id == model) { onModel(id) }
+        }
+        if (models.isEmpty()) {
+            Text("Save a working Gemini key to list the Live models it can use.", style = MaterialTheme.typography.bodySmall)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(custom, { custom = it.trim() }, label = { Text("Other model id") }, singleLine = true, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onModel(custom); custom = "" }, enabled = custom.isNotBlank()) { Text("Use") }
+        }
+    }
+}
+
+@Composable
+private fun VoiceSection(voice: String?, voices: List<Voice>, loading: Boolean, onVoice: (String?) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val shown = remember(voices, query) { VoiceSearch.filter(voices, query) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Voice", style = MaterialTheme.typography.titleMedium)
+        Text("Current: " + (voice?.let { id -> voices.firstOrNull { it.id == id }?.displayName ?: id } ?: "model default"))
+        when {
+            loading -> Text("Loading voices…")
+            voices.isEmpty() -> Text("Save a working Gemini key to load voices.", style = MaterialTheme.typography.bodySmall)
+            else -> {
+                OutlinedTextField(
+                    query, { query = it }, label = { Text("Search ${voices.size} voices (name, language, accent…)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+                LazyColumn(Modifier.fillMaxWidth().height(320.dp)) {
+                    item { ChoiceRow("Model default", selected = voice == null) { onVoice(null) } }
+                    items(shown, key = { it.id }) { v ->
+                        val details = listOfNotNull(v.languageCode?.let { l -> v.regionCode?.let { "$l-$it" } ?: l }, v.gender, v.description).joinToString(" · ")
+                        ChoiceRow("${v.displayName} — $details", selected = v.id == voice) { onVoice(v.id) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(selected = selected, onClick = onClick, role = Role.RadioButton).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
+    }
+}
+

@@ -1,0 +1,13 @@
+package io.github.first_uninteresting_username.purple
+
+import android.app.Application
+
+class PurpleApp : Application() {
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+    }
+}

@@ -1,0 +1,16 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+captures/
+*.keystore
+# Public debug-only signing key (CI debug APKs upgrade in place); never put a release key here.
+!tools/signing/debug.keystore
+*.jks
+.DS_Store
+# never commit keys
+*.key
+tools/verify/out/
+__pycache__/
