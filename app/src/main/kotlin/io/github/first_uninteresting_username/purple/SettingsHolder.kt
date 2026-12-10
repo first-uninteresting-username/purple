@@ -74,6 +74,8 @@ class SettingsHolder(
     private val mcp: io.github.first_uninteresting_username.purple.mcp.McpServers? = null,
     private val toolNames: List<String> = emptyList(),
     private val monthTotal: suspend () -> Double = { 0.0 },
+    /** A new T3 Code pairing was saved (restarts the expiry reminders). */
+    private val onT3Paired: () -> Unit = {},
 ) {
     private val monthLabel = MutableStateFlow<String?>(null)
 
@@ -230,6 +232,7 @@ class SettingsHolder(
                 val label = runCatching { t3.environment(link.origin).label }.getOrNull()
                 val creds = t3.pair(link).copy(serverLabel = label)
                 keys.set(ApiKeyKind.T3_CREDENTIAL, creds.encode())
+                onT3Paired()
                 checkT3(creds)
             } catch (e: T3Exception) {
                 local.update { it.copy(t3 = T3Pairing.Failed(t3Message(e, pairing = true))) }
@@ -250,7 +253,10 @@ class SettingsHolder(
         local.update { it.copy(t3 = T3Pairing.Paired(name, "Checking…")) }
         val status = try {
             val shell = t3.shell(creds)
-            "Connected · ${shell.projects.size} projects, ${shell.activeThreads().size} threads"
+            val expiry = io.github.first_uninteresting_username.purple.core.t3.T3Expiry.label(
+                io.github.first_uninteresting_username.purple.core.t3.T3Expiry.of(creds, System.currentTimeMillis()),
+            )
+            listOfNotNull("Connected · ${shell.projects.size} projects, ${shell.activeThreads().size} threads", expiry).joinToString(" · ")
         } catch (e: T3Exception) {
             t3Message(e, pairing = false)
         }
