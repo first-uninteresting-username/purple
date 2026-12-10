@@ -209,6 +209,7 @@ class AppContainer(private val context: Context) {
                     ThinkingDefault.MINIMAL -> null
                     ThinkingDefault.LOW -> ThinkingLevel.LOW
                     ThinkingDefault.MEDIUM -> ThinkingLevel.MEDIUM
+                    ThinkingDefault.HIGH -> ThinkingLevel.HIGH
                 },
                 memories = database.memories().all().map { it.text },
                 now = ZonedDateTime.now(),

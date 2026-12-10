@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
-enum class ThinkingDefault { MINIMAL, LOW, MEDIUM }
+enum class ThinkingDefault { MINIMAL, LOW, MEDIUM, HIGH }
 
 enum class LockScreenScope { LIMITED, EVERYTHING_REQUIRES_UNLOCK }
 

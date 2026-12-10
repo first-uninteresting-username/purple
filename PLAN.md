@@ -77,8 +77,15 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
 - Sources: card carousel slides into the sheet during search; tap → Custom Tab.
 
 ### Reasoning
-- Start `MINIMAL` (lowest latency). "Think harder" escalates to LOW/MEDIUM for that session.
+- Default level is a setting: Fast (`MINIMAL`, lowest latency) / Low / Medium / High. The sheet's
+  thinking split button changes the level for that session (see "Sheet layout").
   At LOW+ all tools must be NON_BLOCKING and `interaction_status` must be tracked.
+- Reply length follows the level (user, 2026-12-10), set in the system instruction: Fast 1–3
+  sentences; Low a short paragraph; Medium a few paragraphs, walking through the reasoning when it
+  helps; High as long as the answer needs, structured spoken explanations fine. Never markdown in
+  speech. A level switch carries the matching instruction: reseeded sessions start with it, resumed
+  ones (Low↔Medium↔High) get it as a context update right after setup. No `maxOutputTokens` is set,
+  so nothing caps the longer replies. Models without thinking levels stay at the Fast rule.
 
 ### History, memory, language, voice
 - History: text transcripts (input + output audio transcription) + source cards + screenshot
@@ -162,9 +169,11 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
 ### Sheet layout
 - FloatingToolbar: Mute (ToggleButton), Camera, Share screen, Think harder, End. Toggles are
   filled when on.
-- Think harder (user, 2026-12-10): a toggle with a label showing the level in effect ("Fast",
-  "Think: low"…). On = one level above the configured default (so it always changes something);
-  disabled when the model can't go higher.
+- Think harder (user, 2026-12-10) is a split button labelled with the level in effect ("Fast",
+  "Think: low"…), filled while a level other than the configured default is in effect. The main
+  part steps one level above the default, and from any other level back to the default; the arrow
+  opens a menu of Low / Medium / High (only the levels the model's capability profile supports;
+  no menu for models without thinking levels).
 - Camera on → sheet expands to ~70% height viewfinder; shape + captions overlaid at bottom;
   front/back swap inside.
 - Haptics + earcons. Earcons = own synthesized short tones (~200 ms, shipped as small OGGs,
@@ -265,8 +274,8 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
 - Screen: screenshot + AssistStructure captured locally on invoke, sent only when the user asks
   about the screen or the model calls `view_screen`; a "screen shared" indicator marks it.
   (The accessibility service can read the screen too; the same rule applies to its text dumps.)
-- Persona: brief and voice-first: 1–3 spoken sentences, offers to go deeper, names sources,
-  no markdown in speech. Custom instructions are appended after it.
+- Persona: voice-first, length by thinking level (see "Reasoning"), offers to go deeper, names
+  sources, no markdown in speech. Custom instructions are appended after it.
 - Entry points: assistant gesture, headset/car button, QS tile, share target (text/link/image
   → ask about it), launcher icon opens full-screen history/settings with long-press
   shortcuts "Talk", "Camera", "Screen". No widget in v1.

@@ -41,6 +41,7 @@ fun SessionOverlay(controller: SessionController, onDismiss: () -> Unit, onOpenU
             onTextMode = controller::setTextMode,
             onSendText = controller::sendTyped,
             onThinkHarder = controller::thinkHarder,
+            onThinkingLevel = controller::setThinking,
             onShareScreen = { on -> (context.applicationContext as io.github.first_uninteresting_username.purple.PurpleApp).container.host.setScreenShare(on) },
             onProactiveVideo = controller::setProactiveVideo,
             onStopAgent = { (context.applicationContext as io.github.first_uninteresting_username.purple.PurpleApp).container.stopAgent() },

@@ -328,7 +328,7 @@ class SessionControllerTest {
         s.emit(LiveEvent.InputTranscript("Explain tides"))
         s.emit(LiveEvent.TurnComplete(null))
         runCurrent()
-        c.thinkHarder(true)
+        c.thinkHarder()
         runCurrent()
         assertThat(c.ui.value.thinkingHarder).isTrue()
         assertThat(c.ui.value.thinkingLabel).isEqualTo("Think: low")
@@ -338,6 +338,31 @@ class SessionControllerTest {
         next.emit(LiveEvent.SetupComplete)
         runCurrent()
         assertThat(next.seeded.single().single().text).isEqualTo("Explain tides")
+        assertThat(next.setup.systemInstruction).contains("a short paragraph")
+    }
+
+    @Test fun `the menu picks a level directly, a tap goes back to the default`() = runTest {
+        val c = controller()
+        val s = live(c)
+        assertThat(c.ui.value.thinkingChoices.map { it.label }).containsExactly("Low", "Medium", "High").inOrder()
+        assertThat(s.setup.systemInstruction).contains("one to three sentences")
+        c.setThinking(ThinkingLevel.HIGH)
+        runCurrent()
+        val high = connector.last
+        assertThat(high.setup.thinkingLevel).isEqualTo(ThinkingLevel.HIGH)
+        assertThat(high.setup.systemInstruction).contains("as long as the answer needs")
+        assertThat(c.ui.value.thinkingLabel).isEqualTo("Think: high")
+        assertThat(c.ui.value.thinkingHarder).isTrue()
+        assertThat(c.ui.value.thinkingChoices.single { it.selected }.level).isEqualTo(ThinkingLevel.HIGH)
+        high.emit(LiveEvent.SetupComplete)
+        runCurrent()
+        c.thinkHarder()
+        runCurrent()
+        assertThat(connector.last.setup.thinkingLevel).isNull()
+        assertThat(connector.last.setup.systemInstruction).contains("one to three sentences")
+        assertThat(c.ui.value.thinkingLabel).isEqualTo("Fast")
+        assertThat(c.ui.value.thinkingHarder).isFalse()
+        assertThat(c.ui.value.thinkingChoices.none { it.selected }).isTrue()
     }
 
     @Test fun `end_conversation closes once the goodbye is spoken`() = runTest {

@@ -229,7 +229,7 @@ private fun GeneralSection(p: GeneralPrefs, onPrefs: (GeneralPrefs) -> Unit) {
             TextButton(onClick = { onPrefs(p.copy(language = language)) }, enabled = language != p.language) { Text("Save") }
         }
         Text("Thinking by default", style = MaterialTheme.typography.bodyMedium)
-        listOf("MINIMAL" to "Fast (minimal)", "LOW" to "Low", "MEDIUM" to "Medium").forEach { (id, label) ->
+        listOf("MINIMAL" to "Fast (minimal)", "LOW" to "Low", "MEDIUM" to "Medium", "HIGH" to "High").forEach { (id, label) ->
             ChoiceRow(label, selected = p.thinkingDefault == id) { onPrefs(p.copy(thinkingDefault = id)) }
         }
         Text("End after silence", style = MaterialTheme.typography.bodyMedium)

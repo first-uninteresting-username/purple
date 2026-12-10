@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.first_uninteresting_username.purple.core.live.session.ThinkingLevel
 import io.github.first_uninteresting_username.purple.core.live.state.Presence
 
 enum class Speaker { User, Model }
@@ -90,11 +91,14 @@ data class SheetUiState(
     val textMode: Boolean = false,
     val cameraOn: Boolean = false,
     val sharingScreen: Boolean = false,
+    /** A level other than the configured default is in effect: the thinking button shows filled. */
     val thinkingHarder: Boolean = false,
-    /** What the thinking toggle shows: the level in effect ("Fast", "Think: low"…). */
+    /** What the thinking button shows: the level in effect ("Fast", "Think: low"…). */
     val thinkingLabel: String = "Fast",
-    /** The model can think harder than the current default (else the toggle is disabled). */
+    /** Tapping the thinking button changes something (else it is disabled). */
     val thinkingAvailable: Boolean = true,
+    /** The split button's menu: levels the model supports; empty = no menu. */
+    val thinkingChoices: List<ThinkingChoice> = emptyList(),
     /** Running cost of this conversation ("$0.004 this conversation"); null = not shown. */
     val cost: String? = null,
     /** A longer text the model summarizes aloud (e.g. a T3 Code thread's latest reply). */
@@ -109,6 +113,8 @@ data class SheetUiState(
 
 data class TextCard(val title: String, val text: String)
 
+data class ThinkingChoice(val level: ThinkingLevel, val label: String, val selected: Boolean)
+
 data class SheetActions(
     val onMute: (Boolean) -> Unit = {},
     val onTextMode: (Boolean) -> Unit = {},
@@ -116,7 +122,10 @@ data class SheetActions(
     val onSendText: (String) -> Unit = {},
     val onCamera: (Boolean) -> Unit = {},
     val onShareScreen: (Boolean) -> Unit = {},
-    val onThinkHarder: (Boolean) -> Unit = {},
+    /** Thinking split button, main part: one level above the default, or back to it. */
+    val onThinkHarder: () -> Unit = {},
+    /** Thinking split button, menu: a level picked directly. */
+    val onThinkingLevel: (ThinkingLevel) -> Unit = {},
     val onEnd: () -> Unit = {},
     val onConfirm: () -> Unit = {},
     val onConfirmForSession: () -> Unit = {},
@@ -367,23 +376,67 @@ fun SheetToolbar(state: SheetUiState, actions: SheetActions, modifier: Modifier 
         }
         Toggle(state.cameraOn, actions.onCamera, SheetIcons.Camera, "Camera")
         Toggle(state.sharingScreen, actions.onShareScreen, SheetIcons.Screen, "Share screen")
-        ThinkToggle(state, actions.onThinkHarder)
+        ThinkSplitButton(state, actions)
         IconButton(onClick = actions.onEnd) { Icon(SheetIcons.End, contentDescription = "End") }
     }
 }
 
-/** Thinking toggle: filled when on, always labelled with the level in effect. */
+/**
+ * Thinking split button: the main part toggles one level above the default (filled while a level
+ * other than the default is in effect, labelled with the level); the arrow opens a menu of levels.
+ */
 @Composable
-private fun ThinkToggle(state: SheetUiState, onChange: (Boolean) -> Unit) {
-    androidx.compose.material3.ToggleButton(
-        checked = state.thinkingHarder,
-        onCheckedChange = onChange,
-        enabled = state.thinkingAvailable || state.thinkingHarder,
-        modifier = Modifier.semantics { stateDescription = state.thinkingLabel },
-    ) {
-        Icon(if (state.thinkingHarder) SheetIcons.Think else SheetIcons.ThinkOutline, contentDescription = "Think harder")
-        androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
-        Text(state.thinkingLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+private fun ThinkSplitButton(state: SheetUiState, actions: SheetActions) {
+    var menuOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val colors = if (state.thinkingHarder) {
+        androidx.compose.material3.ButtonDefaults.buttonColors()
+    } else {
+        androidx.compose.material3.ButtonDefaults.buttonColors(
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    val main = @Composable {
+        androidx.compose.material3.SplitButtonDefaults.LeadingButton(
+            onClick = actions.onThinkHarder,
+            enabled = state.thinkingAvailable || state.thinkingHarder,
+            colors = colors,
+            elevation = null,
+            modifier = Modifier.semantics { stateDescription = state.thinkingLabel },
+        ) {
+            Icon(if (state.thinkingHarder) SheetIcons.Think else SheetIcons.ThinkOutline, contentDescription = "Think harder")
+            androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+            Text(state.thinkingLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+    if (state.thinkingChoices.isEmpty()) {
+        main()
+        return
+    }
+    androidx.compose.foundation.layout.Box {
+        androidx.compose.material3.SplitButtonLayout(
+            leadingButton = main,
+            trailingButton = {
+                androidx.compose.material3.SplitButtonDefaults.TrailingButton(
+                    checked = menuOpen,
+                    onCheckedChange = { menuOpen = it },
+                    colors = colors,
+                    elevation = null,
+                    modifier = Modifier.semantics { stateDescription = if (menuOpen) "Expanded" else "Collapsed" },
+                ) {
+                    Icon(SheetIcons.ArrowDropDown, contentDescription = "Choose thinking level")
+                }
+            },
+        )
+        androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            state.thinkingChoices.forEach { choice ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(choice.label) },
+                    onClick = { menuOpen = false; actions.onThinkingLevel(choice.level) },
+                    trailingIcon = if (choice.selected) ({ Icon(SheetIcons.Check, contentDescription = "Selected") }) else null,
+                )
+            }
+        }
     }
 }
 

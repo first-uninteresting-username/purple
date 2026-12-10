@@ -159,10 +159,13 @@ class ResilientLiveSessionTest {
         val h = start(setup.copy(thinkingLevel = ThinkingLevel.LOW))
         connector.last.emit(LiveEvent.ResumptionHandle("h1"))
         runCurrent()
-        val plan = h.session.changeThinking(ThinkingLevel.HIGH, setup.tools) { error("must not reseed") }
+        val plan = h.session.changeThinking(ThinkingLevel.HIGH, setup.tools, systemInstruction = "long answers") { error("must not reseed") }
         runCurrent()
         assertThat(plan).isEqualTo(ThinkingSwitch.Resume)
         assertThat(connector.last.setup.thinkingLevel).isEqualTo(ThinkingLevel.HIGH)
+        assertThat(connector.last.setup.systemInstruction).isEqualTo("long answers")
+        // The resumed session keeps its old instruction unless told: a context update follows setup.
+        assertThat(connector.last.sent).containsExactly("context:true:false")
         assertThat(connector.last.setup.resumptionHandle).isEqualTo("h1")
         assertThat(h.signals).contains(SessionSignal.Reconnecting(ReconnectCause.Reconfigure))
         assertThat(h.signals.last()).isEqualTo(SessionSignal.Reconnected)
@@ -173,14 +176,15 @@ class ResilientLiveSessionTest {
         val h = start()
         connector.last.emit(LiveEvent.ResumptionHandle("h1"))
         runCurrent()
-        val plan = h.session.changeThinking(ThinkingLevel.LOW, setup.tools) {
+        val plan = h.session.changeThinking(ThinkingLevel.LOW, setup.tools, systemInstruction = "short paragraph") {
             listOf(HistoryTurn(true, "remember HERON"), HistoryTurn(false, "ok"))
         }
         runCurrent()
         assertThat(plan).isEqualTo(ThinkingSwitch.Reseed)
         assertThat(connector.last.setup.resumptionHandle).isNull()
         assertThat(connector.last.setup.thinkingLevel).isEqualTo(ThinkingLevel.LOW)
-        assertThat(connector.last.sent.first()).isEqualTo("seed:2")
+        assertThat(connector.last.setup.systemInstruction).isEqualTo("short paragraph")
+        assertThat(connector.last.sent).containsExactly("seed:2")
         h.session.close()
     }
 

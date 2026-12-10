@@ -41,6 +41,22 @@ class SetupAndProfilesTest {
         assertThat(s).doesNotContain("The phone is locked:")
     }
 
+    @Test fun `reply length follows the thinking level, never markdown`() {
+        fun instr(level: ThinkingLevel?, model: String = "gemini-4-live") = SetupBuilder.build(input(model = model, thinking = level)).systemInstruction
+        assertThat(instr(null)).contains("one to three sentences")
+        assertThat(instr(ThinkingLevel.MINIMAL)).contains("one to three sentences")
+        assertThat(instr(ThinkingLevel.LOW)).contains("a short paragraph")
+        assertThat(instr(ThinkingLevel.MEDIUM)).contains("a few paragraphs")
+        assertThat(instr(ThinkingLevel.MEDIUM)).contains("reasoning")
+        assertThat(instr(ThinkingLevel.HIGH)).contains("as long as the answer needs")
+        // A model without thinking levels stays brief whatever the setting says.
+        assertThat(instr(ThinkingLevel.HIGH, model = "gemini-9-live")).contains("one to three sentences")
+        ThinkingLevel.entries.forEach { level ->
+            assertThat(instr(level)).contains("Never use markdown")
+            assertThat(instr(level).split("one to three sentences", "a short paragraph", "a few paragraphs", "as long as the answer needs").size).isEqualTo(2)
+        }
+    }
+
     @Test fun `locked phone hides personal tools and says so`() {
         val setup = SetupBuilder.build(input(locked = true))
         assertThat(setup.tools.functions.map { it.name }).containsExactly("quick_search")

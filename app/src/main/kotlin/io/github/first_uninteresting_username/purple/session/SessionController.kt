@@ -41,6 +41,7 @@ import io.github.first_uninteresting_username.purple.feature.sheet.SheetUiState
 import io.github.first_uninteresting_username.purple.feature.sheet.SourceCard
 import io.github.first_uninteresting_username.purple.feature.sheet.Speaker
 import io.github.first_uninteresting_username.purple.feature.sheet.TextCard
+import io.github.first_uninteresting_username.purple.feature.sheet.ThinkingChoice
 import io.github.first_uninteresting_username.purple.core.data.db.HistoryStore
 import io.github.first_uninteresting_username.purple.core.data.db.ToolCallStatus
 import java.util.concurrent.ConcurrentHashMap
@@ -111,6 +112,7 @@ class SessionController(
         /** Level in effect, for the toggle's label; [thinkingAvailable] = it can go higher. */
         val thinkingLabel: String = ThinkingToggle.label(null),
         val thinkingAvailable: Boolean = false,
+        val thinkingChoices: List<ThinkingChoice> = emptyList(),
         val sources: List<SourceCard> = emptyList(),
         /** Gemini + Exa spend of this session, USD. */
         val costUsd: Double = 0.0,
@@ -288,17 +290,39 @@ class SessionController(
         confirmations.remove(id)?.complete(decision)
     }
 
-    /** "Think harder": one level above the configured default for the session; off returns to the default. */
-    fun thinkHarder(on: Boolean) {
+    /** Thinking split button, main part: one level above the configured default, or back to it. */
+    fun thinkHarder() {
+        val cfg = current ?: return
+        setThinking(ThinkingToggle.tap(thinking, cfg.input.thinking, CapabilityProfile.forModel(cfg.input.model)))
+    }
+
+    /**
+     * Switches the session's thinking level (split button menu). Reply length follows the level
+     * (system instruction), so the new session gets the matching instruction.
+     */
+    fun setThinking(level: ThinkingLevel?) {
         val session = live ?: return
         val cfg = current ?: return
         val profile = CapabilityProfile.forModel(cfg.input.model)
-        val level = if (on) ThinkingToggle.harder(cfg.input.thinking, profile) ?: return else cfg.input.thinking
         if (!profile.supportsThinking(level)) return
+        if ((level ?: ThinkingLevel.MINIMAL) == (thinking ?: ThinkingLevel.MINIMAL)) return
         thinking = level
-        val tools = SetupBuilder.tools(cfg.input.registry, locked, level, profile)
-        session.changeThinking(level, tools) { captions.history() }
-        extras.update { it.copy(thinkingHarder = on, thinkingLabel = ThinkingToggle.label(level)) }
+        val input = cfg.input.copy(locked = locked, thinking = level)
+        val tools = SetupBuilder.tools(input.registry, locked, level, profile)
+        session.changeThinking(level, tools, SetupBuilder.systemInstruction(input)) { captions.history() }
+        updateThinkingUi(cfg, profile)
+    }
+
+    private fun updateThinkingUi(cfg: SessionConfig, profile: CapabilityProfile) = extras.update {
+        val raised = ThinkingToggle.raised(thinking, cfg.input.thinking)
+        it.copy(
+            thinkingHarder = raised,
+            thinkingLabel = ThinkingToggle.label(thinking),
+            thinkingAvailable = raised || ThinkingToggle.harder(cfg.input.thinking, profile) != null,
+            thinkingChoices = ThinkingToggle.menuLevels(profile).map { l ->
+                ThinkingChoice(l, l.name.lowercase().replaceFirstChar(Char::uppercase), selected = raised && l == thinking)
+            },
+        )
     }
 
     @Volatile private var endJob: Job? = null
@@ -342,10 +366,11 @@ class SessionController(
         val cfg = current ?: return
         val input = cfg.input.copy(registry = registry, locked = locked)
         current = cfg.copy(input = input)
+        val forInstruction = input.copy(thinking = thinking)
         dispatcher?.registry = registry
         val profile = CapabilityProfile.forModel(input.model)
         val tools = SetupBuilder.tools(registry, locked, thinking, profile)
-        scope.launch { session.updateContext(SetupBuilder.systemInstruction(input), tools, supported = profile.contextUpdate) }
+        scope.launch { session.updateContext(SetupBuilder.systemInstruction(forInstruction), tools, supported = profile.contextUpdate) }
     }
 
     fun onLockChanged(nowLocked: Boolean) {
@@ -353,7 +378,7 @@ class SessionController(
         locked = nowLocked
         val session = live ?: return
         val cfg = current ?: return
-        val input = (current ?: cfg).input.copy(locked = nowLocked)
+        val input = cfg.input.copy(locked = nowLocked, thinking = thinking)
         val profile = CapabilityProfile.forModel(input.model)
         val tools = SetupBuilder.tools(input.registry, nowLocked, thinking, profile)
         scope.launch { session.updateContext(SetupBuilder.systemInstruction(input), tools, supported = profile.contextUpdate) }
@@ -372,15 +397,10 @@ class SessionController(
         val cfg = loaded.copy(input = loaded.input.copy(textMode = extras.value.textMode))
         current = cfg
         val profile = CapabilityProfile.forModel(cfg.input.model)
-        extras.update {
-            it.copy(
-                thinkingLabel = ThinkingToggle.label(cfg.input.thinking),
-                thinkingAvailable = ThinkingToggle.harder(cfg.input.thinking, profile) != null,
-            )
-        }
         recorder = history?.let { ConversationRecorder(scope, it, cfg.input.model) }
         locked = cfg.input.locked
-        thinking = cfg.input.thinking
+        thinking = cfg.input.thinking?.takeIf { profile.supportsThinking(it) }
+        updateThinkingUi(cfg, profile)
         try {
             coroutineScope {
                 val session = ResilientLiveSession(connector, SetupBuilder.build(cfg.input), this, retryDelays)
@@ -667,6 +687,7 @@ class SessionController(
         thinkingHarder = x.thinkingHarder,
         thinkingLabel = x.thinkingLabel,
         thinkingAvailable = x.thinkingAvailable,
+        thinkingChoices = x.thinkingChoices,
         cost = ExaWiring.costLabel(x.costUsd),
         card = x.card,
         cameraOn = x.cameraOn,
