@@ -23,7 +23,8 @@ class MigrationTest {
     @Test fun `v1 database keeps its history when upgraded to v2`() = runTest {
         val name = "migration-test.db"
         context.deleteDatabase(name)
-        // Build the current schema, then turn it back into v1 (the extra column, user_version 1).
+        // Build the current schema, then turn it back into v1: an extra flag column on conversations
+        // (the migration keeps only the v2 columns, so the name doesn't matter) and user_version 1.
         var id = 0L
         Room.databaseBuilder(context, PurpleDatabase::class.java, name).allowMainThreadQueries().build().apply {
             id = conversations().insert(ConversationEntity(startedAt = 1, title = "Weather", model = "gemini-4-live"))
@@ -31,7 +32,7 @@ class MigrationTest {
             close()
         }
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).apply {
-            execSQL("ALTER TABLE conversations ADD COLUMN usedGoogleGrounding INTEGER NOT NULL DEFAULT 0")
+            execSQL("ALTER TABLE conversations ADD COLUMN oldFlag INTEGER NOT NULL DEFAULT 0")
             version = 1
             close()
         }
@@ -44,6 +45,8 @@ class MigrationTest {
         assertThat(columns).containsExactly("id", "startedAt", "endedAt", "title", "model")
         assertThat(db.conversations().get(id)?.title).isEqualTo("Weather")
         assertThat(db.conversations().turns(id).map { it.text }).containsExactly("Will it rain?")
+        // Ids keep counting up after the table swap.
+        assertThat(db.conversations().insert(ConversationEntity(startedAt = 3, model = "m"))).isGreaterThan(id)
         db.close()
     }
 }
