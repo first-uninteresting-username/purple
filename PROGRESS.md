@@ -285,11 +285,12 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 ## Decisions (next batch, 2026-12-10, branch `feat/next-batch`)
 - B1: Google's built-in search tool is gone everywhere (setting, setup flag, capability fields,
   connector, verify scripts, docs). History DB v2 drops the conversation flag column with a
-  manual `Migration(1, 2)` (`ALTER TABLE … DROP COLUMN`, SQLite ≥ 3.35 = Android 14), tested by
-  `MigrationTest`; `1.json` is removed (a manual migration doesn't need it). Old backups import fine
-  (unknown keys are ignored). Left on purpose: Exa's own Agent API field `output.grounding` (its
-  citations; `ExaClient`, its test fixture, `e_exa.py`, docs/verify.md) and the migration that
-  names the dropped column, so `grep -ri grounding` still finds those few lines.
+  manual `Migration(1, 2)` that rebuilds the table like Room's own migrations (copy kept columns,
+  swap tables; `DROP COLUMN` failed on Robolectric's older SQLite), tested by `MigrationTest`;
+  `1.json` is removed (a manual migration doesn't need it). Old backups import fine (unknown keys
+  are ignored). Left on purpose: Exa's own Agent API field `output.grounding` (Exa's citations,
+  unrelated to Google; `ExaClient`, its test fixture, `e_exa.py`, docs/verify.md), so
+  `grep -ri grounding` finds only those lines and this note.
 - B2: `copy_to_clipboard(text)`: `ClipboardManager.setPrimaryClip` (plain text, label "Purple"),
   ≤100k characters, text kept exactly (no trimming), works on the lock screen, never confirms.
   Android shows its own "copied" toast.
@@ -308,6 +309,15 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   only; `CaptionLog(prior = …)` shows earlier lines and includes them in later reseeds (newest
   turns up to 60k characters) without recording them again; `ConversationRecorder(continuing =
   id, knownSources = …)` appends. Retention and list order use `COALESCE(endedAt, startedAt)`.
+- B6: `weather` (`:core:tools/weather`): Open-Meteo forecast + geocoding, no key, OkHttp GETs.
+  Args `place?`, `days` 1–16 (default 3), `hours` 1–48 (default 12). Returns place label, current
+  (temperature, feels like, conditions from WMO codes, wind, humidity, precipitation, daylight),
+  hourly (HH:mm) and daily (weekday date, high/low, precipitation and chance, sunrise/sunset), all
+  as spoken-ready strings with units. Units: imperial only for US/LR/MM locales, else metric
+  (°C, km/h, mm); geocoding language = device language. Lock screen OK, no confirm, Search
+  presentation. Without a place it uses the location source, which is `{ null }` until
+  `get_location` is built (the tool then says to ask which place).
+- Code execution tool: announced by the user, language undecided; not built.
 - The earlier question "thinking escalation reseeds instead of resuming, OK?" is settled: the
   user's brief for this batch builds on it.
 
@@ -361,6 +371,9 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 - Onboarding on a fresh install; settings toggles take effect next session.
 
 ### Next batch (feat/next-batch)
+- Weather: "what's the weather in Kraków", "will it rain tomorrow in Gdańsk", "weather this
+  weekend in Berlin": metric units, sensible conditions; works on the lock screen. "What's the
+  weather" with no place asks which place until the location tool exists, then uses it.
 - Google search removal: after updating from an older build, history still opens (DB v1 → v2
   migration keeps every conversation); Settings has no Google search line; web questions still
   use Exa with source cards.

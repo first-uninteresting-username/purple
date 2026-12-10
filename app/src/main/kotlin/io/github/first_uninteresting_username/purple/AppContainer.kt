@@ -105,17 +105,25 @@ class AppContainer(private val context: Context) {
 
     /** Built-in tool names for the per-tool toggles in settings. */
     val builtInToolNames: List<String> by lazy {
-        (sessionTools.all + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all).map { it.spec.name } +
+        (sessionTools.all + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + weatherTools.all).map { it.spec.name } +
             listOf("quick_search", "search", "read_url", "research", "t3_list_threads", "t3_read_thread", "t3_send_message", "t3_start_thread")
     }
 
     val debugLog = DebugLog()
 
+    /** Open-Meteo weather; the phone's location comes with the location tool (not built yet: null). */
+    private val weatherTools by lazy {
+        io.github.first_uninteresting_username.purple.core.tools.weather.WeatherTools(
+            io.github.first_uninteresting_username.purple.core.tools.weather.OpenMeteoClient(http),
+            locate = { null },
+        )
+    }
+
     val mcp = McpServers(context.settingsStore, keys, http)
 
     private suspend fun registry(exa: ExaTools, mcpTools: List<io.github.first_uninteresting_username.purple.core.tools.Tool>): ToolRegistry {
         val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty() + memoryTools.all +
-            screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + mcpTools
+            screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + weatherTools.all + mcpTools
         val s = settings.current()
         val scoped = if (s.lockScreenScope == LockScreenScope.EVERYTHING_REQUIRES_UNLOCK) tools.map { it.requiringUnlock() } else tools
         // Closing Purple always works, locked or not.

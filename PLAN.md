@@ -108,6 +108,12 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   TODO verify: does the voices API return sample audio? If not, generate previews another way.
 
 ### Actions & tools
+- Weather (user, 2026-12-10): `weather` tool on Open-Meteo (`api.open-meteo.com` forecast,
+  `geocoding-api.open-meteo.com` for place names; no key, nothing personal sent beyond the place
+  or coordinates). Current conditions + hourly + daily forecast for a named place, or without one
+  the user's location from the location tool. Units from the device locale (metric unless US,
+  Liberia, Myanmar). Allowed on the lock screen, no confirmation.
+- Code execution tool: planned, language not decided; not built yet.
 - v1 actions: timers/alarms/reminders, open apps & links (incl. Maps navigation), calls &
   messages (contacts lookup, call, draft message).
 - Confirmation: reads are silent; anything that sends/creates/deletes/calls/spends asks by voice
