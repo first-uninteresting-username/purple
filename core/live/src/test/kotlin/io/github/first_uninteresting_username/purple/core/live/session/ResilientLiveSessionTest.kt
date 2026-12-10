@@ -19,8 +19,8 @@ class ResilientLiveSessionTest {
 
     private class Harness(val session: ResilientLiveSession, val signals: MutableList<SessionSignal>, val job: Job)
 
-    private fun TestScope.start(s: LiveSetup = setup): Harness {
-        val session = ResilientLiveSession(connector, s, CoroutineScope(coroutineContext + Job()), retryDelays = listOf(1.seconds, 2.seconds))
+    private fun TestScope.start(s: LiveSetup = setup, seed: List<HistoryTurn>? = null): Harness {
+        val session = ResilientLiveSession(connector, s, CoroutineScope(coroutineContext + Job()), retryDelays = listOf(1.seconds, 2.seconds), initialSeed = seed)
         val signals = mutableListOf<SessionSignal>()
         val job = backgroundScope.launch { session.signals.collect { signals += it } }
         session.start()
@@ -41,6 +41,18 @@ class ResilientLiveSessionTest {
             SessionSignal.Event(LiveEvent.ResumptionHandle("h1")),
         ).inOrder()
         assertThat(h.session.resumptionHandle).isEqualTo("h1")
+        h.session.close()
+    }
+
+    @Test fun `an initial seed goes to the first connection only (continued conversation)`() = runTest {
+        val h = start(seed = listOf(HistoryTurn(true, "Plan a trip to Kraków"), HistoryTurn(false, "Sure, when?")))
+        assertThat(connector.last.sent).containsExactly("seed:2")
+        connector.last.emit(LiveEvent.ResumptionHandle("h1"))
+        connector.last.emit(LiveEvent.GoAway(null))
+        connector.last.emit(LiveEvent.TurnComplete(null))
+        runCurrent()
+        assertThat(connector.sessions).hasSize(2)
+        assertThat(connector.last.sent).isEmpty()
         h.session.close()
     }
 

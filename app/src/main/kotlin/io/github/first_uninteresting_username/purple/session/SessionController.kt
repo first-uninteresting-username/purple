@@ -6,6 +6,7 @@ import io.github.first_uninteresting_username.purple.core.data.cost.CostTracker
 import io.github.first_uninteresting_username.purple.core.data.cost.GeminiUsageSample
 import io.github.first_uninteresting_username.purple.core.data.cost.Modality
 import io.github.first_uninteresting_username.purple.core.live.session.CapabilityProfile
+import io.github.first_uninteresting_username.purple.core.live.session.HistoryTurn
 import io.github.first_uninteresting_username.purple.core.live.session.LiveConnector
 import io.github.first_uninteresting_username.purple.core.live.session.LiveEvent
 import io.github.first_uninteresting_username.purple.core.live.session.LiveUsage
@@ -144,7 +145,8 @@ class SessionController(
     @Volatile private var recorder: ConversationRecorder? = null
     private var captions = CaptionLog()
 
-    private fun newCaptionLog() = CaptionLog(onLineDone = { speaker, text -> recorder?.turn(speaker == Speaker.User, text) })
+    private fun newCaptionLog(prior: List<HistoryTurn> = emptyList()) =
+        CaptionLog(prior = prior, onLineDone = { speaker, text -> recorder?.turn(speaker == Speaker.User, text) })
     private var sessionJob: Job? = null
     private val toolJobs = ConcurrentHashMap<String, Job>()
     private val confirmations = ConcurrentHashMap<String, CompletableDeferred<ConfirmationDecision>>()
@@ -152,14 +154,23 @@ class SessionController(
     /** Text shared into Purple (share target), sent once the first connection is up. */
     @Volatile private var pendingShare: String? = null
 
-    /** Invoke: connect and listen. Ignored while a session is running. [shared] = text the user shared to ask about. */
-    fun start(shared: String? = null) {
+    /** History conversation this session continues (history detail → Continue); null = a new one. */
+    @Volatile private var continuing: Long? = null
+
+    /**
+     * Invoke: connect and listen. Ignored while a session is running. [shared] = text the user
+     * shared to ask about. [continueConversation] = a history conversation to pick up: the new
+     * session is seeded with its transcript (an ended Live session can't be resumed) and new turns,
+     * sources and cost go to the same conversation. History is personal: needs an unlocked phone.
+     */
+    fun start(shared: String? = null, continueConversation: Long? = null) {
         val p = state.value.phase
         if (p != Phase.Idle && p !is Phase.Error) {
             shared?.let { text -> live?.let { s -> scope.launch { runCatching { s.sendText(SessionMessages.shared(text)) } } } }
             return
         }
         pendingShare = shared
+        continuing = continueConversation
         val previous = sessionJob
         dispatch(SessionEvent.Start)
         extras.value = Extras()
@@ -175,7 +186,7 @@ class SessionController(
 
     fun retry() {
         if (state.value.phase !is Phase.Error) return
-        start()
+        start(continueConversation = continuing)
     }
 
     fun tapShape() = dispatch(SessionEvent.TapInterrupt)
@@ -397,13 +408,27 @@ class SessionController(
         val cfg = loaded.copy(input = loaded.input.copy(textMode = extras.value.textMode))
         current = cfg
         val profile = CapabilityProfile.forModel(cfg.input.model)
-        recorder = history?.let { ConversationRecorder(scope, it, cfg.input.model) }
+        val continueId = continuing
+        val prior = if (continueId != null && history != null) {
+            if (lockState.isLocked() && !unlocker.requestUnlock()) {
+                fail(ErrorReason.Unknown, SessionMessages.UNLOCK_TO_CONTINUE); return
+            }
+            history.prior(continueId) ?: run { fail(ErrorReason.Unknown, SessionMessages.CONVERSATION_GONE); return }
+        } else null
+        if (prior != null) {
+            captions = newCaptionLog(prior.turns.map { HistoryTurn(it.fromUser, it.text) })
+            extras.update { it.copy(captions = captions.lines) }
+        }
+        recorder = history?.let {
+            ConversationRecorder(scope, it, cfg.input.model, continuing = continueId.takeIf { prior != null }, knownSources = prior?.sourceUrls.orEmpty())
+        }
         locked = cfg.input.locked
         thinking = cfg.input.thinking?.takeIf { profile.supportsThinking(it) }
         updateThinkingUi(cfg, profile)
         try {
             coroutineScope {
-                val session = ResilientLiveSession(connector, SetupBuilder.build(cfg.input), this, retryDelays)
+                val seed = if (prior != null) captions.history() else null
+                val session = ResilientLiveSession(connector, SetupBuilder.build(cfg.input), this, retryDelays, initialSeed = seed)
                 live = session
                 val dispatcher = ToolDispatcher(
                     registry = cfg.input.registry,

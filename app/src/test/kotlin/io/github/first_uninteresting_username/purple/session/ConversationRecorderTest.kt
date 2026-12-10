@@ -17,7 +17,8 @@ class ConversationRecorderTest {
         override suspend fun addSource(conversationId: Long, url: String, title: String?, kind: SourceKind, at: Long) { log += "source:$url" }
         override suspend fun toolStarted(conversationId: Long, callId: String, name: String, argsJson: String, at: Long) { log += "tool:$callId:$name" }
         override suspend fun toolFinished(conversationId: Long, callId: String, status: ToolCallStatus, resultJson: String?, at: Long) { log += "done:$callId:$status" }
-        override suspend fun endConversation(conversationId: Long, at: Long, title: String?) { log += "end:$title" }
+        override suspend fun endConversation(conversationId: Long, at: Long, title: String?) { log += "end:$conversationId:$title" }
+        override suspend fun prior(conversationId: Long) = null
     }
 
     @Test fun `records in order, titles from the first user line, dedupes sources`() = runTest {
@@ -40,9 +41,29 @@ class ConversationRecorderTest {
             "tool:c1:quick_search",
             "done:c1:OK",
             "turn:7:USER:thanks",
-            "end:What's the weather in Warsaw tomorrow?",
+            "end:7:What's the weather in Warsaw tomorrow?",
         ).inOrder()
         assertThat(r.id).isEqualTo(7)
+    }
+
+    @Test fun `a continued conversation appends to its row and skips sources it already has`() = runTest {
+        val store = FakeStore()
+        val r = ConversationRecorder(backgroundScope, store, "gemini-4-live", continuing = 3L, knownSources = setOf("https://old"))
+        assertThat(r.id).isEqualTo(3)
+        r.turn(fromUser = true, text = "And on Sunday?")
+        r.source("https://old", "Old")
+        r.source("https://new", "New")
+        r.end()
+        runCurrent()
+        assertThat(store.log).containsExactly("turn:3:USER:And on Sunday?", "source:https://new", "end:3:And on Sunday?").inOrder()
+    }
+
+    @Test fun `a continued conversation where nothing was said is left as it was`() = runTest {
+        val store = FakeStore()
+        val r = ConversationRecorder(backgroundScope, store, "m", continuing = 3L)
+        r.end()
+        runCurrent()
+        assertThat(store.log).isEmpty()
     }
 
     @Test fun `a session with nothing said leaves no conversation`() = runTest {
@@ -62,7 +83,7 @@ class ConversationRecorderTest {
         r.end()
         r.turn(true, "late")
         runCurrent()
-        assertThat(store.log.last()).isEqualTo("end:" + "x".repeat(59) + "…")
+        assertThat(store.log.last()).isEqualTo("end:7:" + "x".repeat(59) + "…")
         assertThat(store.log.none { it.contains("late") }).isTrue()
     }
 

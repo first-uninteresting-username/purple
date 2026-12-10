@@ -90,7 +90,15 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
 ### History, memory, language, voice
 - History: text transcripts (input + output audio transcription) + source cards + screenshot
   thumbnails in a local Room DB; searchable in the expanded sheet; auto-delete after 90 days
-  by default (setting: 7 days – forever, plus delete-all). No raw audio stored.
+  by default (setting: 7 days – forever, plus delete-all). No raw audio stored. Retention and the
+  list order count from a conversation's last activity (end), not its start.
+- Continue (user, 2026-12-10): history detail has "Continue". The server can't resume an ended
+  Live session, so it starts a new one seeded with that conversation's transcript (as thinking
+  escalation does; newest turns up to 60k characters), with the earlier lines shown as captions.
+  New turns, sources (deduplicated against the old ones) and cost go to the same conversation;
+  its title stays. History is personal: on the lock screen it asks to unlock first, and fails
+  with "Unlock your phone to continue this conversation" if not. From the launcher history
+  screen; while a session is already running the running one is shown instead.
 - Memory: local `remember` / `forget` tools; facts on device, injected into the system
   instruction at session start; editable list in settings.
 - Language: default English; the model answers in whatever language the user spoke.

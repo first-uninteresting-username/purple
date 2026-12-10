@@ -45,6 +45,8 @@ class ResilientLiveSession(
     private val retryDelays: List<Duration> = listOf(500.milliseconds, 1.seconds, 2.seconds, 4.seconds),
     private val goAwayMargin: Duration = 3.seconds,
     private val goAwayFallback: Duration = 50.seconds,
+    /** Earlier turns for the first connection (a continued conversation from history). */
+    private val initialSeed: List<HistoryTurn>? = null,
 ) {
     private val out = Channel<SessionSignal>(Channel.UNLIMITED)
     val signals: Flow<SessionSignal> = out.receiveAsFlow()
@@ -138,7 +140,7 @@ class ResilientLiveSession(
     private suspend fun run() {
         var attempt = 0
         var reconnecting: ReconnectCause? = null
-        var seed: List<HistoryTurn>? = null
+        var seed: List<HistoryTurn>? = initialSeed?.takeIf { it.isNotEmpty() }
         while (true) {
             val s = try {
                 connector.connect(setup.copy(resumptionHandle = resumptionHandle))

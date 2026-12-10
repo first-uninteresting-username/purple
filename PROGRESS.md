@@ -218,8 +218,8 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 
 - D5: history screen in `:feature:history`: FTS prefix search (`eiffel tow` → `eiffel* tow*`, 200 ms
   debounce), list/detail side by side at ≥840 dp, one pane on phones; detail shows both sides,
-  sources (Custom Tab), Gemini/Exa cost split, tool-call count, delete. No "resume a past
-  conversation" (the plan doesn't ask for it). Reached from the launcher ("History").
+  sources (Custom Tab), Gemini/Exa cost split, tool-call count, delete. Reached from the launcher
+  ("History"). "Continue" was added later (PLAN.md "History").
 - D6: memory tools `remember` (Creates → confirm), `forget` (Deletes → confirm; by words or id),
   `list_memories`; all need unlock (memory is personal). Memory list with "Forget" in settings.
   Backup file: `PURPLEB1` ‖ salt ‖ PBKDF2-HMAC-SHA256 iterations (600k) ‖ IV ‖ AES-256-GCM(gzip

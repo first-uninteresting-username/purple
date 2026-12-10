@@ -9,6 +9,8 @@ import io.github.first_uninteresting_username.purple.core.live.session.LiveFailu
 import io.github.first_uninteresting_username.purple.core.live.session.LiveUsage
 import io.github.first_uninteresting_username.purple.core.live.session.SetupInput
 import io.github.first_uninteresting_username.purple.core.live.session.ThinkingLevel
+import io.github.first_uninteresting_username.purple.core.data.db.PriorConversation
+import io.github.first_uninteresting_username.purple.core.data.db.PriorTurn
 import io.github.first_uninteresting_username.purple.core.live.state.EarconKind
 import io.github.first_uninteresting_username.purple.core.live.state.Presence
 import io.github.first_uninteresting_username.purple.core.live.state.SessionEffect
@@ -63,7 +65,7 @@ class SessionControllerTest {
         silenceTimeout = silence?.seconds,
     )
 
-    private fun TestScope.controller(silence: Int? = 10) = SessionController(
+    private fun TestScope.controller(silence: Int? = 10, history: FakeHistoryStore? = null) = SessionController(
         scope = backgroundScope,
         connector = connector,
         audio = audio,
@@ -72,6 +74,7 @@ class SessionControllerTest {
         lockState = { locked },
         unlocker = { false },
         effects = { effects += it },
+        history = history,
     )
 
     private fun TestScope.live(c: SessionController): FakeLiveSession {
@@ -363,6 +366,40 @@ class SessionControllerTest {
         assertThat(c.ui.value.thinkingLabel).isEqualTo("Fast")
         assertThat(c.ui.value.thinkingHarder).isFalse()
         assertThat(c.ui.value.thinkingChoices.none { it.selected }).isTrue()
+    }
+
+    private val trip = PriorConversation(
+        turns = listOf(PriorTurn(fromUser = true, text = "Plan a trip to Kraków"), PriorTurn(fromUser = false, text = "Sure, which weekend?")),
+        sourceUrls = setOf("https://old.example"),
+    )
+
+    @Test fun `continue seeds the earlier transcript and appends to the same conversation`() = runTest {
+        val store = FakeHistoryStore(mapOf(5L to trip))
+        val c = controller(history = store)
+        c.start(continueConversation = 5)
+        runCurrent()
+        val s = connector.last
+        s.emit(LiveEvent.SetupComplete)
+        runCurrent()
+        assertThat(s.seeded.single().map { it.text }).containsExactly("Plan a trip to Kraków", "Sure, which weekend?").inOrder()
+        assertThat(c.ui.value.captions.map { it.text }).containsExactly("Plan a trip to Kraków", "Sure, which weekend?").inOrder()
+        s.emit(LiveEvent.InputTranscript("The next one"))
+        s.emit(LiveEvent.TurnComplete(null))
+        runCurrent()
+        c.end()
+        runCurrent()
+        assertThat(store.log).containsExactly("turn:5:USER:The next one", "end:5").inOrder()
+    }
+
+    @Test fun `continuing on the lock screen needs an unlock`() = runTest {
+        locked = true
+        val store = FakeHistoryStore(mapOf(5L to trip))
+        val c = controller(history = store)
+        c.start(continueConversation = 5)
+        runCurrent()
+        assertThat(c.ui.value.presence).isEqualTo(Presence.Error)
+        assertThat(c.ui.value.error).contains("Unlock")
+        assertThat(connector.sessions).isEmpty()
     }
 
     @Test fun `end_conversation closes once the goodbye is spoken`() = runTest {

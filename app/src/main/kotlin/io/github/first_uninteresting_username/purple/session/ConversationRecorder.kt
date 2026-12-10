@@ -13,19 +13,22 @@ import kotlinx.coroutines.launch
  * Writes one session's history in order on a single queue (PLAN.md "History"): the conversation
  * row is created with the first thing worth keeping, so sessions that never connected leave
  * nothing behind. Turns are finished caption lines; sources are deduplicated by URL. The
- * conversation title is the first thing the user said (≤60 characters).
+ * conversation title is the first thing the user said (≤60 characters). A continued conversation
+ * ([continuing]) appends to its existing row and keeps its title.
  */
 class ConversationRecorder(
     scope: CoroutineScope,
     private val store: HistoryStore,
     private val model: String,
     private val now: () -> Long = System::currentTimeMillis,
+    continuing: Long? = null,
+    knownSources: Set<String> = emptySet(),
 ) {
     private val ops = Channel<suspend (Long) -> Unit>(Channel.UNLIMITED)
     private val idSignal = CompletableDeferred<Long?>()
-    private var conversationId: Long? = null
+    private var conversationId: Long? = continuing
     private var title: String? = null
-    private val sources = mutableSetOf<String>()
+    private val sources = knownSources.toMutableSet()
     private var ended = false
     private var sentAny = false
 
@@ -33,6 +36,7 @@ class ConversationRecorder(
     val id: Long? get() = conversationId
 
     init {
+        continuing?.let(idSignal::complete)
         scope.launch {
             for (op in ops) {
                 val id = conversationId ?: runCatching { store.startConversation(model, now()) }.getOrNull()?.also {
