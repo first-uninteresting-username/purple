@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Neutral on purpose: "Purple" is only a name. Themed icons use the monochrome layer. -->
+    <color name="launcher_background">#FF1F1F22</color>
+    <color name="launcher_foreground">#FFE6E4EA</color>
+</resources>
