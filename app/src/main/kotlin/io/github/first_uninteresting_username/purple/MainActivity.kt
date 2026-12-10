@@ -38,6 +38,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import io.github.first_uninteresting_username.purple.feature.history.HistoryScreen
+import io.github.first_uninteresting_username.purple.feature.onboarding.Checklist
+import io.github.first_uninteresting_username.purple.feature.onboarding.OnboardingActions
+import io.github.first_uninteresting_username.purple.feature.onboarding.OnboardingScreen
+import io.github.first_uninteresting_username.purple.feature.onboarding.OnboardingUiState
+import kotlinx.coroutines.launch
 import io.github.first_uninteresting_username.purple.feature.settings.SettingsScreen
 import io.github.first_uninteresting_username.purple.history.HistoryHolder
 import io.github.first_uninteresting_username.purple.assistant.SessionOverlay
@@ -59,7 +64,15 @@ class MainActivity : ComponentActivity() {
                     var talking by remember { mutableStateOf(false) }
                     var showSettings by rememberSaveable { mutableStateOf(false) }
                     var showHistory by rememberSaveable { mutableStateOf(false) }
-                    if (showHistory) {
+                    val appSettings by container.settings.settings.collectAsStateWithLifecycle(initialValue = null)
+                    var showSetup by rememberSaveable { mutableStateOf(false) }
+                    val needsSetup = appSettings?.onboardingDone == false
+                    if ((needsSetup || showSetup) && !showSettings && !showHistory) {
+                        Onboarding(onDone = {
+                            showSetup = false
+                            lifecycleScope.launch { container.settings.update { it.copy(onboardingDone = true) } }
+                        })
+                    } else if (showHistory) {
                         val history = remember { HistoryHolder(lifecycleScope, container.database.conversations(), container.costTracker) }
                         val state by history.state.collectAsStateWithLifecycle()
                         val actions = remember { history.actions(onBack = { showHistory = false }, onOpenSource = { openUrl(this, it) }) }
@@ -93,6 +106,7 @@ class MainActivity : ComponentActivity() {
                             onTalk = { container.host.controller.start(); talking = true },
                             onSettings = { showSettings = true },
                             onHistory = { showHistory = true },
+                            onSetup = { showSetup = true },
                         )
                     }
                     if (talking) {
@@ -104,7 +118,49 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun HomeScreen(onTalk: () -> Unit, onSettings: () -> Unit, onHistory: () -> Unit) {
+    private fun Onboarding(onDone: () -> Unit) {
+        val container = (application as PurpleApp).container
+        val settings = remember { container.newSettingsHolder(lifecycleScope).also { it.refreshCatalog(); it.checkExaKey() } }
+        val st by settings.state.collectAsStateWithLifecycle()
+        val app by container.settings.settings.collectAsStateWithLifecycle(initialValue = null)
+        var refresh by remember { mutableIntStateOf(0) }
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++; settings.refreshPhoneControl() }
+        var gestureConfirmed by rememberSaveable { mutableStateOf(false) }
+        val mic = remember(refresh) { checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
+        val assistant = remember(refresh) { getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT) }
+        val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh++ }
+        fun status(c: io.github.first_uninteresting_username.purple.feature.settings.KeyCheck) = when (c) {
+            io.github.first_uninteresting_username.purple.feature.settings.KeyCheck.NotChecked -> null
+            io.github.first_uninteresting_username.purple.feature.settings.KeyCheck.Checking -> "Checking…"
+            io.github.first_uninteresting_username.purple.feature.settings.KeyCheck.Valid -> "Key works"
+            is io.github.first_uninteresting_username.purple.feature.settings.KeyCheck.Failed -> c.message
+        }
+        val facts = Checklist.Facts(
+            geminiOk = st.geminiCheck == io.github.first_uninteresting_username.purple.feature.settings.KeyCheck.Valid, geminiStatus = status(st.geminiCheck),
+            exaOk = st.exaCheck == io.github.first_uninteresting_username.purple.feature.settings.KeyCheck.Valid, exaStatus = status(st.exaCheck),
+            mic = mic, assistant = assistant, gestureConfirmed = gestureConfirmed, phoneControl = st.phoneControlOn, cap = app?.monthlyCapUsd,
+        )
+        OnboardingScreen(
+            OnboardingUiState(Checklist.steps(facts)),
+            OnboardingActions(
+                onSaveGeminiKey = settings.actions.onSaveGeminiKey,
+                onSaveExaKey = settings.actions.onSaveExaKey,
+                onOpenUrl = { openUrl(this, it) },
+                onRequestMic = { permissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)) },
+                onChooseAssistant = { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) },
+                onGestureDone = { gestureConfirmed = true },
+                onOpenSystemSettings = { startActivity(Intent(Settings.ACTION_SETTINGS)) },
+                onOpenAppInfo = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) },
+                onOpenAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                onSetCap = { cap -> lifecycleScope.launch { container.settings.update { it.copy(monthlyCapUsd = cap) } } },
+                onFinish = onDone,
+            ),
+            Modifier.safeDrawingPadding(),
+        )
+    }
+
+    @Composable
+    private fun HomeScreen(onTalk: () -> Unit, onSettings: () -> Unit, onHistory: () -> Unit, onSetup: () -> Unit) {
         // Re-read permission / role state whenever the screen comes back.
         var refresh by remember { mutableIntStateOf(0) }
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
@@ -136,6 +192,7 @@ class MainActivity : ComponentActivity() {
                 }
                 Button(onClick = onTalk, enabled = micGranted) { Text("Talk") }
                 FilledTonalButton(onClick = onHistory) { Text("History") }
+                FilledTonalButton(onClick = onSetup) { Text("Setup checklist") }
                 FilledTonalButton(onClick = onSettings) { Text("Settings: keys, model, voice") }
             }
         }
