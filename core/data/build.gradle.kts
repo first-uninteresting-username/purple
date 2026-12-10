@@ -25,7 +25,7 @@ ksp {
 
 dependencies {
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.room.runtime)
+    api(libs.room.runtime) // PurpleDatabase (a RoomDatabase) is public API
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
     implementation(libs.datastore.preferences)
