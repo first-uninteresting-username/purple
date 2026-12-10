@@ -35,7 +35,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,6 +47,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,6 +74,10 @@ data class SheetUiState(
     val cameraOn: Boolean = false,
     val sharingScreen: Boolean = false,
     val thinkingHarder: Boolean = false,
+    /** What the thinking toggle shows: the level in effect ("Fast", "Think: low"…). */
+    val thinkingLabel: String = "Fast",
+    /** The model can think harder than the current default (else the toggle is disabled). */
+    val thinkingAvailable: Boolean = true,
     /** Running cost of this conversation ("$0.004 this conversation"); null = not shown. */
     val cost: String? = null,
     /** A longer text the model summarizes aloud (e.g. a T3 Code thread's latest reply). */
@@ -275,12 +279,32 @@ fun SheetToolbar(state: SheetUiState, actions: SheetActions, modifier: Modifier 
         Toggle(state.muted, actions.onMute, if (state.muted) SheetIcons.MicOff else SheetIcons.Mic, if (state.muted) "Unmute" else "Mute")
         Toggle(state.cameraOn, actions.onCamera, SheetIcons.Camera, "Camera")
         Toggle(state.sharingScreen, actions.onShareScreen, SheetIcons.Screen, "Share screen")
-        Toggle(state.thinkingHarder, actions.onThinkHarder, SheetIcons.Think, "Think harder")
+        ThinkToggle(state, actions.onThinkHarder)
         IconButton(onClick = actions.onEnd) { Icon(SheetIcons.End, contentDescription = "End") }
+    }
+}
+
+/** Thinking toggle: filled when on, always labelled with the level in effect. */
+@Composable
+private fun ThinkToggle(state: SheetUiState, onChange: (Boolean) -> Unit) {
+    androidx.compose.material3.ToggleButton(
+        checked = state.thinkingHarder,
+        onCheckedChange = onChange,
+        enabled = state.thinkingAvailable || state.thinkingHarder,
+        modifier = Modifier.semantics { stateDescription = state.thinkingLabel },
+    ) {
+        Icon(if (state.thinkingHarder) SheetIcons.Think else SheetIcons.ThinkOutline, contentDescription = "Think harder")
+        androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+        Text(state.thinkingLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
 @Composable
 private fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit, icon: ImageVector, label: String) {
-    IconToggleButton(checked = checked, onCheckedChange = onChange) { Icon(icon, contentDescription = label) }
+    // Filled when on, so "on" is visible at a glance (a plain icon toggle only tints the icon).
+    androidx.compose.material3.FilledIconToggleButton(
+        checked = checked,
+        onCheckedChange = onChange,
+        colors = androidx.compose.material3.IconButtonDefaults.filledIconToggleButtonColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+    ) { Icon(icon, contentDescription = label) }
 }

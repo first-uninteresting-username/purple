@@ -331,11 +331,42 @@ class SessionControllerTest {
         c.thinkHarder(true)
         runCurrent()
         assertThat(c.ui.value.thinkingHarder).isTrue()
+        assertThat(c.ui.value.thinkingLabel).isEqualTo("Think: low")
         val next = connector.last
         assertThat(next).isNotSameInstanceAs(s)
         assertThat(next.setup.thinkingLevel).isEqualTo(ThinkingLevel.LOW)
         next.emit(LiveEvent.SetupComplete)
         runCurrent()
         assertThat(next.seeded.single().single().text).isEqualTo("Explain tides")
+    }
+
+    @Test fun `end_conversation closes once the goodbye is spoken`() = runTest {
+        val c = controller(silence = null)
+        val s = live(c)
+        assertThat(c.ui.value.thinkingLabel).isEqualTo("Fast")
+        c.endAfterReply()
+        s.emit(LiveEvent.OutputTranscript("Bye!"))
+        runCurrent()
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertThat(s.closed).isFalse() // still speaking
+        s.emit(LiveEvent.TurnComplete(null))
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertThat(s.closed).isTrue()
+        assertThat(c.ui.value.presence).isEqualTo(Presence.Hidden)
+    }
+
+    @Test fun `end_conversation is cancelled when the user keeps talking`() = runTest {
+        val c = controller(silence = null)
+        val s = live(c)
+        c.endAfterReply()
+        runCurrent()
+        s.emit(LiveEvent.VoiceActivity(true))
+        runCurrent()
+        advanceTimeBy(15_000)
+        runCurrent()
+        assertThat(s.closed).isFalse()
     }
 }
