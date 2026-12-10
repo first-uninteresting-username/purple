@@ -3,6 +3,10 @@
 Android voice assistant (Gemini Live + Exa search) for GrapheneOS and other Android 14+ devices.
 Bring your own Gemini and Exa API keys; there is no backend.
 
+[<img src=".github/assets/badge_obtainium.png" alt="Get it on Obtainium" height="48">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22io.github.first_uninteresting_username.purple%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Ffirst-uninteresting-username%2Fpurple%22%2C%22author%22%3A%22first-uninteresting-username%22%2C%22name%22%3A%22Purple%22%7D)
+
+Or add this repository's URL in [Obtainium](https://github.com/ImranR98/Obtainium), or download the APK from Releases.
+
 - Spec and decisions: [PLAN.md](PLAN.md)
 - Overnight build handoff: [PROGRESS.md](PROGRESS.md)
 - API verification results: [docs/verify.md](docs/verify.md)
