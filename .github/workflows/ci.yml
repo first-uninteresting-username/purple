@@ -45,6 +45,7 @@ jobs:
           retention-days: 14
 
       - name: Room schema JSON is committed and unchanged
+        if: ${{ !inputs.record_screenshots }}
         run: |
           git add -N core/data/schemas
           if ! git diff --exit-code --stat -- core/data/schemas; then
