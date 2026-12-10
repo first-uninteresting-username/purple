@@ -61,6 +61,31 @@ object PresenceMotionSpec {
         else -> 0f to 0
     }
 
+    /**
+     * Wavy edge: the outline is pushed in and out radially, [count] waves around, travelling at
+     * [speedRadPerSec]. Thinking = a lively wavy edge on the spinning clover; Reconnecting = a slow
+     * wave running around the outlined circle.
+     */
+    data class Wave(val amplitude: Float, val count: Int, val speedRadPerSec: Float)
+
+    fun wave(m: PresenceMotion): Wave? = when (m) {
+        PresenceMotion.FastSpinWavy -> Wave(amplitude = 0.035f, count = 16, speedRadPerSec = 6f)
+        PresenceMotion.WavyOutline -> Wave(amplitude = 0.04f, count = 10, speedRadPerSec = 2.5f)
+        else -> null
+    }
+
+    /**
+     * Displaces a point of a unit-space outline (centre 0.5, 0.5) radially by the wave at
+     * [phase]. Returns the new (x, y).
+     */
+    fun wavy(x: Float, y: Float, phase: Float, w: Wave): Pair<Float, Float> {
+        val dx = x - 0.5f
+        val dy = y - 0.5f
+        val theta = kotlin.math.atan2(dy, dx)
+        val k = 1f + w.amplitude * kotlin.math.sin(w.count * theta + phase)
+        return (0.5f + dx * k) to (0.5f + dy * k)
+    }
+
     /** Scale for a smoothed voice amplitude in 0..1. */
     fun voiceScale(amplitude: Float): Float = 1f + VOICE_SCALE * amplitude.coerceIn(0f, 1f)
 }

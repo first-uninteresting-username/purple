@@ -33,6 +33,25 @@ jobs:
       - name: Build
         run: ./gradlew --stacktrace assembleDebug
 
+      # Room exports core/data/schemas/<db>/<version>.json during the build (KSP). A schema change
+      # must come with its JSON (and a version bump / migration): commit the 'room-schemas' artifact.
+      - name: Upload Room schemas
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: room-schemas
+          path: core/data/schemas/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Room schema JSON is committed and unchanged
+        run: |
+          git add -N core/data/schemas
+          if ! git diff --exit-code --stat -- core/data/schemas; then
+            echo "::error::Room schema changed or is missing: download the 'room-schemas' artifact and commit it under core/data/schemas/"
+            exit 1
+          fi
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
         with:
