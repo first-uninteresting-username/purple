@@ -41,13 +41,30 @@ API verification scripts (need your own keys in `~/purple-night/keys/{gemini,exa
 The pure-Kotlin modules (`:core:live`, `:core:tools`) build and test without the Android SDK
 tooling: `./gradlew :core:live:test :core:tools:test`.
 
+## Releases (tag → signed APK → GitHub release, for Obtainium)
+
+1. One-time: create a release key (keep it safe, e.g. in sops; never commit it):
+   `keytool -genkeypair -v -keystore purple-release.jks -alias purple -keyalg RSA -keysize 4096 -validity 10000`
+2. Add these repository secrets (Settings → Secrets and variables → Actions):
+   - `PURPLE_KEYSTORE_BASE64`: `base64 -w0 purple-release.jks`
+   - `PURPLE_KEYSTORE_PASSWORD`, `PURPLE_KEY_ALIAS` (e.g. `purple`), `PURPLE_KEY_PASSWORD`
+3. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`. The **Release** workflow checks for
+   Play services, runs the tests, builds the signed release APK (`purple-0.2.0.apk` + `.sha256`) and
+   creates the GitHub release with generated notes.
+4. Obtainium: add `https://github.com/first-uninteresting-username/purple`.
+
+Running the Release workflow by hand builds an unsigned release APK as a dry run (artifact
+`purple-release-dryrun`); no release is created. The release key differs from the public debug
+key, so switching from a CI debug build to a release build needs an uninstall first.
+
 ## Modules
 
 | Module | What |
 |---|---|
 | `:app` | Entry points (assistant service, launcher, QS tile, share target), wiring |
 | `:core:live` | Session state machine, `LiveSession` interface + Gemini Live client (JVM) |
-| `:core:tools` | Tool registry, dispatcher, confirmation gate, Exa client + tools (JVM) |
+| `:core:tools` | Tool registry, dispatcher, confirmation gate; Exa, T3, memory, device, phone, screen, agent and MCP tools (JVM) |
+| `:core:t3` | T3 Code client: pairing, REST, `/ws` RPC, live shell with notices (JVM) |
 | `:core:audio` | Mic capture, playback with flushable buffer, routing, focus |
 | `:core:vision` | Camera and screen frames |
 | `:core:data` | Room history, settings, encrypted key store, cost tracking |
