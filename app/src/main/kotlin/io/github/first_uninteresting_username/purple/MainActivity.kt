@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -28,11 +29,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import io.github.first_uninteresting_username.purple.feature.settings.SettingsScreen
 import io.github.first_uninteresting_username.purple.assistant.SessionOverlay
 import io.github.first_uninteresting_username.purple.assistant.openUrl
 import io.github.first_uninteresting_username.purple.ui.PurpleTheme
@@ -50,9 +55,18 @@ class MainActivity : ComponentActivity() {
             PurpleTheme {
                 Surface(Modifier.fillMaxSize()) {
                     var talking by remember { mutableStateOf(false) }
-                    HomeScreen(
-                        onTalk = { container.host.controller.start(); talking = true },
-                    )
+                    var showSettings by rememberSaveable { mutableStateOf(false) }
+                    if (showSettings) {
+                        val settings = remember { SettingsHolder(lifecycleScope, container.settings, container.keys, container.catalog).also { it.refreshCatalog() } }
+                        val state by settings.state.collectAsStateWithLifecycle()
+                        BackHandler { showSettings = false }
+                        SettingsScreen(state, settings.actions.copy(onBack = { showSettings = false }), Modifier.safeDrawingPadding())
+                    } else {
+                        HomeScreen(
+                            onTalk = { container.host.controller.start(); talking = true },
+                            onSettings = { showSettings = true },
+                        )
+                    }
                     if (talking) {
                         SessionOverlay(container.host.controller, onDismiss = { talking = false }, onOpenUrl = { openUrl(this, it) })
                     }
@@ -62,7 +76,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun HomeScreen(onTalk: () -> Unit) {
+    private fun HomeScreen(onTalk: () -> Unit, onSettings: () -> Unit) {
         // Re-read permission / role state whenever the screen comes back.
         var refresh by remember { mutableIntStateOf(0) }
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
@@ -93,6 +107,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Button(onClick = onTalk, enabled = micGranted) { Text("Talk") }
+                FilledTonalButton(onClick = onSettings) { Text("Settings: keys, model, voice") }
             }
         }
     }

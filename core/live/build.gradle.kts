@@ -17,6 +17,7 @@ dependencies {
     implementation(libs.genai.kotlin)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.okhttp)
     testImplementation(libs.junit4)
     testImplementation(libs.truth)
     testImplementation(libs.turbine)

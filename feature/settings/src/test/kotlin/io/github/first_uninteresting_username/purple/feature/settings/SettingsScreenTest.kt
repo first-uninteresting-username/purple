@@ -1,0 +1,60 @@
+package io.github.first_uninteresting_username.purple.feature.settings
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import com.google.common.truth.Truth.assertThat
+import io.github.first_uninteresting_username.purple.core.live.catalog.LiveModel
+import io.github.first_uninteresting_username.purple.core.live.catalog.Voice
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SettingsScreenTest {
+    @get:Rule val compose = createComposeRule()
+    private val events = mutableListOf<String>()
+    private val actions = SettingsActions(
+        onSaveGeminiKey = { events += "gemini:$it" },
+        onSaveExaKey = { events += "exa:$it" },
+        onModel = { events += "model:$it" },
+        onVoice = { events += "voice:$it" },
+    )
+
+    private fun show(state: SettingsUiState) = compose.setContent {
+        MaterialTheme(colorScheme = lightColorScheme()) { SettingsScreen(state, actions) }
+    }
+
+    @Test fun `saving a key passes the trimmed text`() {
+        show(SettingsUiState())
+        compose.onNodeWithText("Save Gemini API key").assertExists()
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("  AIza123 ")
+        compose.onNodeWithText("Save Gemini API key").performClick()
+        assertThat(events).containsExactly("gemini:AIza123")
+    }
+
+    @Test fun `key status is shown`() {
+        show(SettingsUiState(geminiKeySet = true, geminiCheck = KeyCheck.Failed("Gemini rejected this key")))
+        compose.onNodeWithText("Gemini rejected this key").assertExists()
+    }
+
+    @Test fun `picking a listed model`() {
+        show(SettingsUiState(models = listOf(LiveModel("gemini-4-live", "Gemini 4 Live"), LiveModel("gemini-4-live-lite", null))))
+        compose.onNodeWithText("gemini-4-live-lite").performScrollTo().performClick()
+        assertThat(events).containsExactly("model:gemini-4-live-lite")
+    }
+
+    @Test fun `picking a voice`() {
+        show(SettingsUiState(voices = listOf(Voice("kore", "Kore", "en", "US", null, "female", "Firm"))))
+        compose.onNodeWithText("Kore", substring = true).performScrollTo().performClick()
+        assertThat(events).containsExactly("voice:kore")
+    }
+}

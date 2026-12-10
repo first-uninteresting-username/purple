@@ -12,6 +12,7 @@ import io.github.first_uninteresting_username.purple.core.data.keys.ApiKeyKind
 import io.github.first_uninteresting_username.purple.core.data.keys.ApiKeyStore
 import io.github.first_uninteresting_username.purple.core.data.settings.SettingsRepository
 import io.github.first_uninteresting_username.purple.core.data.settings.ThinkingDefault
+import io.github.first_uninteresting_username.purple.core.live.catalog.GeminiCatalog
 import io.github.first_uninteresting_username.purple.core.live.session.GenAiLiveConnector
 import io.github.first_uninteresting_username.purple.core.live.session.SetupInput
 import io.github.first_uninteresting_username.purple.core.live.session.ThinkingLevel
@@ -51,6 +52,7 @@ class AppContainer(private val context: Context) {
     }
     private val http = OkHttpClient()
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
+    val catalog = GeminiCatalog(http)
 
     /** The process-wide session owner (assistant window, launcher "Talk", notification). */
     val host: AssistantHost by lazy { AssistantHost(context, this) }
