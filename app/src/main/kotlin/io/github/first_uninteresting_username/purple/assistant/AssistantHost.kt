@@ -8,6 +8,9 @@ import android.content.IntentFilter
 import android.os.VibrationEffect
 import android.os.Vibrator
 import io.github.first_uninteresting_username.purple.AppContainer
+import io.github.first_uninteresting_username.purple.R
+import io.github.first_uninteresting_username.purple.core.audio.device.EarconPlayer
+import io.github.first_uninteresting_username.purple.core.live.state.EarconKind
 import io.github.first_uninteresting_username.purple.core.live.state.Phase
 import io.github.first_uninteresting_username.purple.core.live.state.SessionEffect
 import io.github.first_uninteresting_username.purple.core.tools.Unlocker
@@ -18,7 +21,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -31,6 +36,17 @@ class AssistantHost(private val context: Context, container: AppContainer) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
     private val vibrator = context.getSystemService(Vibrator::class.java)
+    private val earcons = EarconPlayer(
+        context,
+        mapOf(
+            EarconKind.ListenStart to R.raw.earcon_listen_start,
+            EarconKind.SessionEnd to R.raw.earcon_session_end,
+            EarconKind.ConfirmPrompt to R.raw.earcon_confirm_prompt,
+            EarconKind.Error to R.raw.earcon_error,
+        ),
+    )
+    private val earconsEnabled = container.settings.settings.map { it.earcons }
+        .stateIn(scope, SharingStarted.Eagerly, true)
     @Volatile private var pendingUnlock: CompletableDeferred<Boolean>? = null
 
     private val unlocker = Unlocker {
@@ -85,11 +101,22 @@ class AssistantHost(private val context: Context, container: AppContainer) {
         }
     }
 
-    /** Haptics now; earcons (synthesized OGGs, PLAN.md "Sheet layout") are not built yet. */
+    /**
+     * Haptic tick on tool start; earcons (PLAN.md "Sheet layout") play the synthesized OGG when
+     * [EarconPlayer]'s rules allow and always come with a haptic click (haptics fire even on
+     * vibrate/silent or in a call).
+     */
     private fun perform(effect: SessionEffect) {
         when (effect) {
             SessionEffect.HapticTick -> vibrator?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
-            is SessionEffect.Earcon -> vibrator?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+            is SessionEffect.Earcon -> {
+                vibrator?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
+                earcons.play(
+                    effect.kind,
+                    enabled = earconsEnabled.value,
+                    modelSpeaking = controller.state.value.phase == Phase.ModelSpeaking,
+                )
+            }
             else -> Unit
         }
     }

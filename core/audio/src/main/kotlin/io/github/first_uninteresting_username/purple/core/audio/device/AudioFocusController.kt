@@ -67,10 +67,12 @@ class AudioFocusController(context: Context) {
         else -> null
     }
 
-    private fun phoneMode(mode: Int): PhoneMode = when (mode) {
-        AudioManager.MODE_RINGTONE -> PhoneMode.Ringing
-        AudioManager.MODE_IN_CALL, AudioManager.MODE_CALL_SCREENING, AudioManager.MODE_CALL_REDIRECT -> PhoneMode.InCall
-        AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_COMMUNICATION_REDIRECT -> PhoneMode.InCommunication
-        else -> PhoneMode.Normal
+    companion object {
+        fun phoneMode(mode: Int): PhoneMode = when (mode) {
+            AudioManager.MODE_RINGTONE -> PhoneMode.Ringing
+            AudioManager.MODE_IN_CALL, AudioManager.MODE_CALL_SCREENING, AudioManager.MODE_CALL_REDIRECT -> PhoneMode.InCall
+            AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_COMMUNICATION_REDIRECT -> PhoneMode.InCommunication
+            else -> PhoneMode.Normal
+        }
     }
 }
