@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      record_screenshots:
+        description: "Re-record screenshot baselines (download the 'screenshots' artifact and commit it)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -30,10 +36,24 @@ jobs:
       - name: Unit tests
         run: ./gradlew --stacktrace test
 
-      # Baselines: feature/sheet/src/test/screenshots (recorded on CI). To update after an
-      # intended UI change, run the "record" job input or `./gradlew recordRoborazziDebug` on x86.
+      # Baselines: feature/sheet/src/test/screenshots, recorded on CI (fonts/rendering differ
+      # elsewhere). After an intended UI change: run this workflow manually with
+      # record_screenshots=true, then commit the 'screenshots' artifact over the baselines.
       - name: Screenshots (verify against baselines)
+        if: ${{ !inputs.record_screenshots }}
         run: ./gradlew --stacktrace :feature:sheet:verifyRoborazziDebug
+
+      - name: Screenshots (record new baselines)
+        if: ${{ inputs.record_screenshots }}
+        run: ./gradlew --stacktrace :feature:sheet:recordRoborazziDebug
+
+      - name: Upload recorded screenshots
+        if: ${{ inputs.record_screenshots }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: feature/sheet/src/test/screenshots/
+          retention-days: 14
 
       - name: Lint
         run: ./gradlew --stacktrace :app:lintDebug

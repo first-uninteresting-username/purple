@@ -1,3 +1,5 @@
+STATUS: ALL_DONE
+
 # Overnight progress
 
 Handoff file for sequential agent runs (see PLAN.md for the spec). Newest notes at the bottom of
@@ -33,7 +35,7 @@ each section.
 - [x] N7 `:core:live` LiveSession interface + kotlin-genai implementation (or raw WebSocket if N2
       says so), setup builder, capability profiles, resumption/GoAway handling, tested against a
       fake Live WebSocket server.
-- [ ] N8 `:feature:sheet` UI: presence shape composable (MaterialShapes + Morph, Soft & calm
+- [x] N8 `:feature:sheet` UI: presence shape composable (MaterialShapes + Morph, Soft & calm
       mapping, expressive springs, subtle amplitude reaction, reduced-motion cross-fade), captions,
       source cards, FloatingToolbar, confirm chip; Roborazzi screenshot tests per state.
 
@@ -72,6 +74,27 @@ each section.
   deadline; drops → retry 0.5/1/2/4 s with the handle; audio dropped while switching, tool
   responses/context updates queued. Close codes mapped per docs/verify.md. Test fixture
   `tool_call_session.jsonl` is a real recorded gemini-4-live session (audio trimmed).
+- N8: presence shape = Morph between MaterialShapes polygons on a spring (0.8 / 380), rotation and
+  breathing per state from a frame loop (`withInfiniteAnimationFrameMillis`, so tests freeze it),
+  ±8% voice scale with 80 ms smoothing, Crossfade between still shapes when animator scale is 0.
+  Simplified for now: Thinking's "wavy edge" is a fast spin only; Reconnecting's "wavy outline" is
+  a breathing outline; Acting "drifts toward the target" is a slow drift rotation (no target
+  coordinates exist yet). Toolbar icons are ImageVectors from Material icon path data (Apache-2.0)
+  instead of the frozen material-icons artifact.
+- N8: screenshot baselines are recorded on CI (x86) into `feature/sheet/src/test/screenshots/` and
+  verified on every run. Re-record: run the CI workflow manually with `record_screenshots=true`,
+  download the `screenshots` artifact, commit it. Test-only neutral green-grey colour schemes
+  (the app uses dynamic colour).
+
+## Stubbed / not started (outside N1–N8)
+- Empty modules: `:core:audio`, `:core:vision`, `:a11yservice`, `:feature:history`,
+  `:feature:settings`, `:feature:onboarding`. `:app` is a placeholder activity: no
+  VoiceInteractionService, foreground service, DI wiring or sheet host yet.
+- Nothing connects the pieces yet: a session controller in `:app` would map `SessionSignal` →
+  `SessionEvent`, run `ToolDispatcher` on tool calls, feed `CostTracker`, and build `SheetUiState`.
+- `AndroidKeystoreCipher` is only exercised on a device (JVM tests use a software AES-GCM cipher).
+- Room schema JSON is not committed (exported only during CI builds).
+- Device tools (timers, calls, SMS…), memory tools, MCP client, earcons/haptics: not started.
 
 ## Questions for the user
 - The Gemini key's project has no Google Search grounding quota (Live closes with 1011 "exceeded
@@ -86,4 +109,7 @@ each section.
 ## Run log
 - Run 1 (2026-12-09 ~23:00): wrote the N1 scaffold but hit an API rate limit before committing.
 - Run 2 (2026-12-10 00:13): committed N1 scaffold, fixed compileSdk 37.1 + wrapper jar, CI green.
-  N2 verify scripts + docs/verify.md done.
+  N2 verify scripts + docs/verify.md done. N3–N8 done, each green on CI (GitHub Actions is the
+  source of truth; `:core:live` and `:core:tools` tests also run locally on aarch64 with
+  `nix shell nixpkgs#jdk21 -c ./gradlew :core:live:test :core:tools:test`).
+  Next run: everything in the task list is done; see "Stubbed / not started" for what's next.

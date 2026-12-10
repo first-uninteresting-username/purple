@@ -16,7 +16,11 @@ Requires JDK 17+ and the Android SDK (compileSdk 37.1).
 ./gradlew test               # all unit tests (JVM + Android local tests)
 ./gradlew :app:lintDebug     # lint (includes library modules)
 tools/ci/check-no-gms.sh     # fail if Play services / Firebase appear in any dependency graph
+./gradlew :feature:sheet:verifyRoborazziDebug   # screenshot tests vs. committed baselines (x86 CI)
 ```
+
+API verification scripts (need your own keys in `~/purple-night/keys/{gemini,exa}.key`):
+`tools/verify/run.sh <script>.py`; results are summarised in [docs/verify.md](docs/verify.md).
 
 The pure-Kotlin modules (`:core:live`, `:core:tools`) build and test without the Android SDK
 tooling: `./gradlew :core:live:test :core:tools:test`.
