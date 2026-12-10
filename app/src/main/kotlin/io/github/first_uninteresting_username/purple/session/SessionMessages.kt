@@ -9,6 +9,10 @@ import java.util.Locale
 
 /** User-facing texts for session failures and notices (PLAN.md "Failures"). */
 object SessionMessages {
+    /** First message when the user shares text/a link into Purple (share target). */
+    fun shared(text: String) =
+        "The user shared this with you and wants to talk about it (ask what they want if unclear): " + text.take(8000)
+
     /** Sheet notice for a watched T3 Code thread. */
     fun t3Notice(n: io.github.first_uninteresting_username.purple.core.t3.ThreadNotice): String = when (n) {
         is io.github.first_uninteresting_username.purple.core.t3.ThreadNotice.Finished -> "T3: “${n.thread.title}” finished"

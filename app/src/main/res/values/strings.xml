@@ -8,4 +8,7 @@
     <string name="unmute">Unmute</string>
     <string name="end">End</string>
     <string name="recognition_service">Purple (no standalone speech recognition)</string>
+    <string name="shortcut_talk">Talk</string>
+    <string name="tile_label">Purple</string>
+    <string name="share_label">Ask Purple</string>
 </resources>

@@ -117,10 +117,17 @@ class SessionController(
     private val toolJobs = ConcurrentHashMap<String, Job>()
     private val confirmations = ConcurrentHashMap<String, CompletableDeferred<ConfirmationDecision>>()
 
-    /** Invoke: connect and listen. Ignored while a session is running. */
-    fun start() {
+    /** Text shared into Purple (share target), sent once the first connection is up. */
+    @Volatile private var pendingShare: String? = null
+
+    /** Invoke: connect and listen. Ignored while a session is running. [shared] = text the user shared to ask about. */
+    fun start(shared: String? = null) {
         val p = state.value.phase
-        if (p != Phase.Idle && p !is Phase.Error) return
+        if (p != Phase.Idle && p !is Phase.Error) {
+            shared?.let { text -> live?.let { s -> scope.launch { runCatching { s.sendText(SessionMessages.shared(text)) } } } }
+            return
+        }
+        pendingShare = shared
         val previous = sessionJob
         dispatch(SessionEvent.Start)
         extras.value = Extras()
@@ -140,6 +147,15 @@ class SessionController(
     }
 
     fun tapShape() = dispatch(SessionEvent.TapInterrupt)
+
+    /** Headset / car media button (see [HeadsetButton]). */
+    fun headsetButton() {
+        when (HeadsetButton.action(state.value)) {
+            HeadsetButton.Action.Interrupt -> tapShape()
+            HeadsetButton.Action.End -> end()
+            HeadsetButton.Action.None -> Unit
+        }
+    }
 
     fun setMuted(muted: Boolean) = extras.update { it.copy(muted = muted) }
 
@@ -269,7 +285,11 @@ class SessionController(
 
     private fun onEvent(e: LiveEvent, session: ResilientLiveSession, dispatcher: ToolDispatcher, cfg: SessionConfig) {
         when (e) {
-            LiveEvent.SetupComplete -> { connectedOnce = true; dispatch(SessionEvent.SetupComplete) }
+            LiveEvent.SetupComplete -> {
+                connectedOnce = true
+                dispatch(SessionEvent.SetupComplete)
+                pendingShare?.let { text -> pendingShare = null; scope.launch { runCatching { session.sendText(SessionMessages.shared(text)) } } }
+            }
             is LiveEvent.VoiceActivity -> dispatch(if (e.start) SessionEvent.UserActivityStart else SessionEvent.UserActivityEnd)
             is LiveEvent.InputTranscript -> {
                 if (state.value.phase == Phase.Listening) dispatch(SessionEvent.UserActivityStart)
