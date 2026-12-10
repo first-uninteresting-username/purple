@@ -37,7 +37,11 @@ import io.github.first_uninteresting_username.purple.core.t3.T3HttpClient
 import io.github.first_uninteresting_username.purple.session.T3Wiring
 import io.github.first_uninteresting_username.purple.core.tools.exa.ExaClient
 import java.io.File
+import io.github.first_uninteresting_username.purple.core.data.db.MemoryEntity
 import io.github.first_uninteresting_username.purple.core.data.db.RoomHistoryStore
+import io.github.first_uninteresting_username.purple.core.tools.memory.Memory
+import io.github.first_uninteresting_username.purple.core.tools.memory.MemoryAccess
+import io.github.first_uninteresting_username.purple.core.tools.memory.MemoryTools
 import io.github.first_uninteresting_username.purple.core.data.retention.RetentionCleaner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +77,17 @@ class AppContainer(private val context: Context) {
 
     @Volatile private var t3: T3Wiring? = null
 
+    private val memoryTools by lazy {
+        MemoryTools(object : MemoryAccess {
+            override suspend fun all() = database.memories().all().map { Memory(it.id, it.text) }
+            override suspend fun add(text: String): Long {
+                val now = System.currentTimeMillis()
+                return database.memories().insert(MemoryEntity(text = text, createdAt = now, updatedAt = now))
+            }
+            override suspend fun delete(id: Long) = database.memories().delete(id) > 0
+        })
+    }
+
     /** Called by [SessionController] for each session; also refreshes cached keys. */
     private suspend fun sessionConfig(exa: ExaTools, controller: () -> SessionController, scope: CoroutineScope): SessionConfig {
         val s = settings.current()
@@ -84,7 +99,7 @@ class AppContainer(private val context: Context) {
         t3 = keys.get(ApiKeyKind.T3_CREDENTIAL)?.let(T3Credentials::decode)
             ?.takeUnless { it.expired(System.currentTimeMillis()) }
             ?.let { T3Wiring(scope, http, it, controller) }
-        val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty()
+        val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty() + memoryTools.all
         val registry = ToolRegistry(tools).withEnabled(s.disabledTools.associateWith { false })
         return SessionConfig(
             input = SetupInput(
