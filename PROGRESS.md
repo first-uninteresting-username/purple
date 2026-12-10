@@ -7,7 +7,7 @@ done; see the decisions below).
 ## Tasks (in order)
 Each task: break it into small commits, CI green, tick it. Shared rules are in the run brief.
 
-- [ ] D1 M1–3 polish: (a) earcons: synthesized short OGGs per PLAN.md, played by the existing
+- [x] D1 M1–3 polish: (a) earcons: synthesized short OGGs per PLAN.md, played by the existing
       earcon effects (replace the haptic-click stand-in; keep haptics where the plan wants them);
       (b) voice previews in the settings voice picker (short Live session per voice, cached per
       voice id, docs/verify.md (c)); (c) Exa key validation in settings (cheapest real call, clear
@@ -155,17 +155,58 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   Gemini + Exa spend ("$0.004 this conversation", new optional `SheetUiState.cost`). Sources open
   in a Custom Tab, falling back to ACTION_VIEW. Google grounding stays off (open question).
 
+## Decisions (auto run 1, 2026-12-10)
+- D1a: earcons are synthesized by `tools/earcons/make_earcons.py` (+ `make_earcons.sh`, ffmpeg from
+  nixpkgs) into `app/src/main/res/raw/earcon_*.ogg` (Vorbis, 48 kHz mono, peak -18 dBFS, ~200 ms:
+  E5→A5 listen start, A5→E5 session end, double 1.4 kHz tick confirm, 330→220 Hz glide error).
+  Played with SoundPool on USAGE_ASSISTANT / CONTENT_TYPE_SONIFICATION. `EarconPolicy`: silent when
+  the setting is off, ringer is vibrate/silent, or a call is ringing/active (audio mode); volume 0.4
+  while the model speaks ("ducked under speech"), else 1.0. The haptic click still fires with every
+  earcon; haptic tick on tool start unchanged.
+- D1b: voice previews: `VoicePreviewer` (`:core:live`) opens a Live session in the voice (no tools,
+  no transcription, no compression), sends "Hi, I'm Purple. How can I help?", collects PCM until
+  turnComplete (20 s timeout), caches it in `cacheDir/voice-previews/<voice id>.pcm`. Played with a
+  static AudioTrack (`ClipPlayer`). "Play" button per voice in the picker; selecting stays separate.
+- D1c: Exa key check is free: `POST /search {}` is authenticated before validation (valid key →
+  400, bad key → 401), verified by `tools/verify/f_exa_key_check.py` (docs/verify.md (e)). Out of
+  credits (402) may only show on the first real search.
+- D1d: Thinking = wavy edge (16 waves, 3.5% radial, travelling) on the spinning clover;
+  Reconnecting = wavy outline (10 waves, 4%) travelling around the circle. Radial displacement of
+  the morph path resampled at 240 points (`PresenceMotionSpec.wavy`). Acting's "drift toward the
+  target" still waits for target coordinates (D12). Baselines re-recorded on CI.
+- D1e: CI uploads `room-schemas` and fails if `core/data/schemas/` differs from the committed JSON
+  (skipped on screenshot-recording runs). Schema v1 JSON committed.
+- D2: T3 Code protocol verified and documented in `docs/t3code.md`. Purple pairs like the official
+  clients: pairing link (`…/pair#token=` or `t3code://pair?pairingUrl=`) → `POST /oauth/token`
+  token exchange (scopes orchestration:read + operate only) → 30-day bearer in the Keystore store
+  (`ApiKeyKind.T3_CREDENTIAL`, JSON with origin/token/expiry/server label). Reads use REST
+  (`/api/orchestration/shell`, `/threads/{id}/transcript`), writes and push use the `/ws` Effect
+  RPC socket (`launchThread`, `dispatchCommand message.dispatch queue_after_active`,
+  `subscribeShell`). `/mcp` is not usable for paired clients (MCP-OAuth sessions only).
+- D2: New threads copy the project's default model, else the newest thread's model + runtime mode
+  (so they run like the user's own threads); title = first line of the request (≤60 chars).
+- D2: T3 list/read tools are allowed on the lock screen (PLAN.md only requires unlock for sending
+  and starting); send/start confirm (with a readable summary) and need unlock.
+- D2: "needs an answer" = `pendingRuntimeRequest` with `blocking != false` (status `waiting` also
+  appears at the end of every normal turn). Notices are only for threads the user read, messaged
+  or started in this session; the `/ws` link is opened lazily and closed when the session ends.
+  Announcements go to the model as a "[Purple system note]" text so it says them in its own
+  words, and show as the sheet notice. QR scanning is not built (paste the link; the camera
+  arrives with D7). "Forget this server" only deletes the local credential (revoking needs
+  `access:write`, which Purple deliberately doesn't ask for).
+- D2 tests: `:core:t3` (pure JVM) replays a recorded, sanitized session (`thread_round_trip.jsonl`
+  from `tools/verify/t3_b_thread.py` + `t3_make_fixtures.py`: the user's real projects/threads are
+  replaced by synthetic ones because the repo is public).
+
 ## Stubbed / not started (outside N1–N14)
 - Empty modules: `:core:vision`, `:a11yservice`, `:feature:history`, `:feature:onboarding`.
 - No history yet: sessions write usage/cost rows (conversation id null) but no conversation,
   turn or source rows; the sheet shows a running per-session cost instead.
-- Earcons (synthesized OGGs) not built: earcon effects are a haptic click for now.
 - Audio routing (BT SCO / LE audio / wired), headset button and QS tile entry points not built.
 - Camera, screen sharing, Proactive Video, device tools (timers, calls, SMS…), memory tools,
   accessibility agent, MCP client: not started. Toolbar Camera / Share screen buttons do nothing.
-- Voice previews, Exa key validation, full onboarding, history screen, debug panel: not started.
+- Full onboarding, history screen, debug panel: not started.
 - `AndroidKeystoreCipher` is only exercised on a device (JVM tests use a software AES-GCM cipher).
-- Room schema JSON is not committed (exported only during CI builds).
 
 ## Needs a manual check on the phone (no device overnight)
 - Install the CI debug APK; Settings → Gemini key → "Key works", model + voice lists load.
@@ -182,6 +223,14 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 - Exa: "search the web for …" shows source cards; tapping opens a Custom Tab in Vanadium; the
   sheet shows "$0.00x this conversation".
 - Reboot persistence of the assistant role and mic permission (GrapheneOS).
+- Earcons: audible on the assistant stream at a sensible level, silent on vibrate/silent and in a
+  call, quieter while the model talks. Voice "Play" previews in settings (first tap ~3 s, then
+  cached). Exa key status after saving.
+- T3 Code: Settings → paste a `t3 pair` link (through the Cloudflare tunnel URL) → "Paired with
+  nisha · Connected · N projects". By voice: "what are my T3 threads doing", "read the latest reply
+  in <thread>" (card in the sheet), "tell <thread> to …" (confirm chip), "start a thread in <project>
+  to …"; stay in the session and hear "<thread> finished". Check the `/ws` upgrade works through the
+  Cloudflare tunnel (wss).
 
 ## Questions for the user
 - The Gemini key's project has no Google Search grounding quota (Live closes with 1011 "exceeded
@@ -194,6 +243,8 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   text; audio nuance and earlier tool results only as transcript). OK?
 
 ## Run log
+- Auto run 1 (2026-12-10 11:29): opened draft PR #2. D1 done. D2 built (see decisions); CI pending
+  at the time of writing.
 - Run 1 (2026-12-09 ~23:00): wrote the N1 scaffold but hit an API rate limit before committing.
 - Run 2 (2026-12-10 00:13): committed N1 scaffold, fixed compileSdk 37.1 + wrapper jar, CI green.
   N2 verify scripts + docs/verify.md done. N3–N8 done, each green on CI (GitHub Actions is the
