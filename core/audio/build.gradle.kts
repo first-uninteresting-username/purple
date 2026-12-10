@@ -17,7 +17,9 @@ android {
 }
 
 dependencies {
-    implementation(libs.kotlinx.coroutines.android)
+    // The AssistantAudio interface exposes Flow/StateFlow.
+    api(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.annotation)
     testImplementation(libs.junit4)
     testImplementation(libs.truth)
     testImplementation(libs.kotlinx.coroutines.test)
