@@ -61,7 +61,10 @@ class AndroidAssistantAudio(private val context: Context) : AssistantAudio {
             .onCompletion { micMeter.reset(); _inputLevel.value = 0f }
     }
 
-    override fun play(pcm24k: ByteArray) = player.enqueue(pcm24k)
+    override fun play(pcm24k: ByteArray) {
+        if (focusController.state.value.focusLost) scope.launch { focusController.regainIfLost() }
+        player.enqueue(pcm24k)
+    }
 
     override fun endOfTurn() = player.endOfTurn()
 
