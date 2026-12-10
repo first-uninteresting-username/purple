@@ -30,12 +30,15 @@ interface DeviceActions {
     fun openUrl(url: String): Boolean
     /** `geo:` intent: any maps app (no Google Maps dependency, GrapheneOS). */
     fun navigate(destination: String): Boolean
+    /** Puts plain text on the clipboard (writing only; Purple never reads it). */
+    fun copyToClipboard(text: String): Boolean
 }
 
 /**
  * Device actions part 1 (PLAN.md "Actions & tools"): timers, alarms, reminders; apps, links, maps.
  * Timers and alarms work on the lock screen and don't ask first (the user just said it, and they're
  * easy to undo); reminders and anything that opens another app need an unlocked phone.
+ * `copy_to_clipboard` works locked and never asks: it only writes what the model already said.
  */
 class DeviceTools(private val device: DeviceActions) {
     private fun spec(name: String, description: String, params: JsonObject, lock: Boolean, sideEffect: SideEffect = SideEffect.None) = ToolSpec(
@@ -124,11 +127,27 @@ class DeviceTools(private val device: DeviceActions) {
         ok("maps_opened", dest)
     }
 
-    val all: List<Tool> = listOf(setTimer, setAlarm, setReminder, openApp, openUrl, navigate)
+    val copyToClipboard = tool(spec(
+        "copy_to_clipboard",
+        "Copy text to the phone's clipboard so the user can paste it, e.g. \"copy that answer\", a number or a link. " +
+            "Pass exactly the text to paste, without extra words.",
+        ToolSchema.obj(mapOf("text" to ToolSchema.string("The exact text to copy.")), required = listOf("text")),
+        lock = true,
+    )) { a ->
+        val text = (a["text"] as? JsonPrimitive)?.content ?: return@tool missing("text")
+        if (text.isBlank()) return@tool missing("text")
+        if (text.length > MAX_CLIP) return@tool ToolResult.Error("That's too long to copy (over ${MAX_CLIP / 1000}k characters).")
+        if (!device.copyToClipboard(text)) return@tool ToolResult.Error("The clipboard isn't available right now.")
+        ok("copied", "${text.length} characters")
+    }
+
+    val all: List<Tool> = listOf(setTimer, setAlarm, setReminder, openApp, openUrl, navigate, copyToClipboard)
 
     enum class ReminderRoute { Past, Alarm, Calendar }
 
     companion object {
+        const val MAX_CLIP = 100_000
+
         fun reminderRoute(now: ZonedDateTime, at: ZonedDateTime): ReminderRoute = when {
             !at.isAfter(now) -> ReminderRoute.Past
             Duration.between(now, at) <= Duration.ofHours(24) -> ReminderRoute.Alarm

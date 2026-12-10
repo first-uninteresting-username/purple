@@ -24,6 +24,7 @@ class DeviceToolsTest {
         override fun openApp(packageName: String) = handled.also { log += "app:$packageName" }
         override fun openUrl(url: String) = handled.also { log += "url:$url" }
         override fun navigate(destination: String) = handled.also { log += "geo:$destination" }
+        override fun copyToClipboard(text: String) = handled.also { log += "clip:$text" }
     }
 
     private val fake = Fake(now)
@@ -35,6 +36,18 @@ class DeviceToolsTest {
         assertThat(tools.setAlarm.spec.sideEffect.needsConfirmation).isFalse()
         assertThat(tools.openApp.spec.lockScreenAllowed).isFalse()
         assertThat(tools.setReminder.spec.sideEffect.needsConfirmation).isTrue()
+    }
+
+    @Test fun `copy to clipboard keeps the text as given, works locked, never asks`() = runTest {
+        assertThat(tools.copyToClipboard.spec.lockScreenAllowed).isTrue()
+        assertThat(tools.copyToClipboard.spec.sideEffect.needsConfirmation).isFalse()
+        val r = tools.copyToClipboard.invoke(args("text" to "  line one\n  42 ")) as ToolResult.Ok
+        assertThat(fake.log).containsExactly("clip:  line one\n  42 ")
+        assertThat(r.value.toString()).contains("copied")
+        assertThat(tools.copyToClipboard.invoke(args("text" to "   "))).isInstanceOf(ToolResult.Error::class.java)
+        assertThat(tools.copyToClipboard.invoke(args("text" to "x".repeat(100_001)))).isInstanceOf(ToolResult.Error::class.java)
+        fake.handled = false
+        assertThat(tools.copyToClipboard.invoke(args("text" to "y"))).isInstanceOf(ToolResult.Error::class.java)
     }
 
     @Test fun `timer`() = runTest {

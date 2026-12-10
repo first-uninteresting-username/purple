@@ -1,6 +1,8 @@
 package io.github.first_uninteresting_username.purple.session
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -58,6 +60,11 @@ class AndroidDeviceActions(private val context: Context) : DeviceActions {
     }
 
     override fun navigate(destination: String) = start(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(destination))))
+
+    override fun copyToClipboard(text: String): Boolean = runCatching {
+        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
+        clipboard.setPrimaryClip(ClipData.newPlainText("Purple", text))
+    }.isSuccess
 
     private fun start(intent: Intent): Boolean = try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
