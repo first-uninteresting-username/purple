@@ -8,6 +8,7 @@ import io.github.first_uninteresting_username.purple.core.vision.ScreenText
 import io.github.first_uninteresting_username.purple.core.vision.jpeg
 import android.os.Bundle
 import android.view.View
+import android.view.WindowManager
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -42,6 +43,8 @@ class PurpleSession(context: Context) : VoiceInteractionSession(context), Lifecy
         super.onCreate()
         savedState.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        // Text mode: the keyboard's insets reach the sheet, which pads itself above it.
+        window.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
 
     override fun onCreateContentView(): View = ComposeView(context).apply {

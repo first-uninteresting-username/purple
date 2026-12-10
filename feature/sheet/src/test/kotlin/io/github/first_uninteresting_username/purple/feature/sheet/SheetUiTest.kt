@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import com.google.common.truth.Truth.assertThat
 import io.github.first_uninteresting_username.purple.core.live.state.Presence
 import org.junit.Rule
@@ -34,6 +35,8 @@ class SheetUiTest {
         onOpenSource = { events += "open:$it" },
         onTapShape = { events += "tap" },
         onDismissCard = { events += "dismissCard" },
+        onTextMode = { events += "text:$it" },
+        onSendText = { events += "send:$it" },
     )
 
     private fun show(state: SheetUiState) = compose.setContent {
@@ -48,6 +51,22 @@ class SheetUiTest {
         compose.onNodeWithContentDescription("Think harder").performClick()
         compose.onNodeWithContentDescription("End").performClick()
         assertThat(events).containsExactly("mute:false", "camera:true", "share:true", "think:true", "end").inOrder()
+    }
+
+    @Test fun `text mode hides the mic, shows the input and sends typed text`() {
+        show(SheetUiState(Presence.Listening, textMode = true, captions = listOf(CaptionLine(1, Speaker.Model, "A long reply that is shown in full."))))
+        compose.onNodeWithText("A long reply that is shown in full.").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Mute").assertDoesNotExist()
+        compose.onNodeWithText("Message Purple").performTextInput("Hello")
+        compose.onNodeWithContentDescription("Send").performClick()
+        compose.onNodeWithContentDescription("Talk").performClick()
+        assertThat(events).containsExactly("send:Hello", "text:false").inOrder()
+    }
+
+    @Test fun `type toggle turns text mode on`() {
+        show(SheetUiState(Presence.Listening))
+        compose.onNodeWithContentDescription("Type").performClick()
+        assertThat(events).containsExactly("text:true")
     }
 
     @Test fun `confirm chip offers confirm, cancel and don't ask again`() {

@@ -9,7 +9,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +38,8 @@ fun SessionOverlay(controller: SessionController, onDismiss: () -> Unit, onOpenU
     val actions = remember(controller) {
         SheetActions(
             onMute = controller::setMuted,
+            onTextMode = controller::setTextMode,
+            onSendText = controller::sendTyped,
             onThinkHarder = controller::thinkHarder,
             onShareScreen = { on -> (context.applicationContext as io.github.first_uninteresting_username.purple.PurpleApp).container.host.setScreenShare(on) },
             onProactiveVideo = controller::setProactiveVideo,
@@ -58,7 +64,8 @@ fun SessionOverlay(controller: SessionController, onDismiss: () -> Unit, onOpenU
             actions = actions,
             amplitude = { if (ui.presence == Presence.UserSpeaking) input else output },
             // Taps on the sheet itself must not reach the dismiss area behind it.
-            modifier = Modifier.navigationBarsPadding()
+            // ime ∪ navigation bars: the text mode input stays above the keyboard.
+            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
             media = { m -> io.github.first_uninteresting_username.purple.core.vision.CameraPane(onFrame = controller::onVideoFrame, modifier = m) },
         )

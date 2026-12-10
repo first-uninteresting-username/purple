@@ -39,7 +39,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -71,6 +86,8 @@ data class SheetUiState(
     /** Pending confirmation prompt ("Send message to Ana?"). */
     val confirmation: String? = null,
     val muted: Boolean = false,
+    /** Text mode: type instead of talking, replies are read (the mic toggle is hidden). */
+    val textMode: Boolean = false,
     val cameraOn: Boolean = false,
     val sharingScreen: Boolean = false,
     val thinkingHarder: Boolean = false,
@@ -94,6 +111,9 @@ data class TextCard(val title: String, val text: String)
 
 data class SheetActions(
     val onMute: (Boolean) -> Unit = {},
+    val onTextMode: (Boolean) -> Unit = {},
+    /** A message typed in text mode. */
+    val onSendText: (String) -> Unit = {},
     val onCamera: (Boolean) -> Unit = {},
     val onShareScreen: (Boolean) -> Unit = {},
     val onThinkHarder: (Boolean) -> Unit = {},
@@ -128,48 +148,62 @@ fun AssistantSheet(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Column(
-            Modifier.padding(horizontal = 16.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (state.cameraOn && media != null) {
-                media(Modifier.fillMaxWidth().fillMaxHeight(0.55f).clip(RoundedCornerShape(20.dp)))
-            }
-            if (state.showAgentStop || state.presence == Presence.Acting) {
-                androidx.compose.material3.Button(
-                    onClick = actions.onStopAgent,
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                ) { Text("Stop phone control") }
-            }
-            PresenceShape(
-                size = if (state.cameraOn && media != null) 72.dp else 160.dp,
-                presence = state.presence,
-                amplitude = amplitude,
-                reducedMotion = reducedMotion,
-                modifier = Modifier.driftToward(state.actingTarget).clickable(onClickLabel = "Interrupt", onClick = actions.onTapShape),
-            )
-            state.notice?.let {
-                Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            }
-            if (state.presence == Presence.Error) ErrorPanel(state.error ?: "Something went wrong", actions.onRetry)
-            Captions(state.captions)
-            state.confirmation?.let { ConfirmChip(it, actions) }
-            SourceCards(state.sources, actions.onOpenSource)
-            state.card?.let { ReplyCard(it, actions.onDismissCard) }
-            if (state.cameraOn || state.sharingScreen) {
-                androidx.compose.material3.FilterChip(
-                    selected = state.proactiveVideo,
-                    onClick = { actions.onProactiveVideo(!state.proactiveVideo) },
-                    label = { Text("Proactive video") },
+        androidx.compose.foundation.layout.Box {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (state.cameraOn && media != null) {
+                    media(Modifier.fillMaxWidth().fillMaxHeight(0.55f).clip(RoundedCornerShape(20.dp)))
+                }
+                if (state.showAgentStop || state.presence == Presence.Acting) {
+                    androidx.compose.material3.Button(
+                        onClick = actions.onStopAgent,
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                    ) { Text("Stop phone control") }
+                }
+                PresenceShape(
+                    size = if ((state.cameraOn && media != null) || state.textMode) 72.dp else 160.dp,
+                    presence = state.presence,
+                    amplitude = amplitude,
+                    reducedMotion = reducedMotion,
+                    modifier = Modifier.driftToward(state.actingTarget).clickable(onClickLabel = "Interrupt", onClick = actions.onTapShape),
                 )
+                state.notice?.let {
+                    Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                }
+                if (state.presence == Presence.Error) ErrorPanel(state.error ?: "Something went wrong", actions.onRetry)
+                if (state.textMode) Conversation(state.captions) else Captions(state.captions)
+                state.confirmation?.let { ConfirmChip(it, actions) }
+                SourceCards(state.sources, actions.onOpenSource)
+                state.card?.let { ReplyCard(it, actions.onDismissCard) }
+                if (state.cameraOn || state.sharingScreen) {
+                    androidx.compose.material3.FilterChip(
+                        selected = state.proactiveVideo,
+                        onClick = { actions.onProactiveVideo(!state.proactiveVideo) },
+                        label = { Text("Proactive video") },
+                    )
+                }
+                if (state.textMode) MessageInput(actions.onSendText)
+                SheetToolbar(state, actions)
+                state.cost?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            SheetToolbar(state, actions)
-            state.cost?.let {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Text mode switch lives in the corner so the toolbar keeps room for the Think label.
+            IconButton(
+                onClick = { actions.onTextMode(!state.textMode) },
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+            ) {
+                Icon(
+                    if (state.textMode) SheetIcons.Mic else SheetIcons.Keyboard,
+                    contentDescription = if (state.textMode) "Talk" else "Type",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -225,6 +259,58 @@ fun Captions(lines: List<CaptionLine>, modifier: Modifier = Modifier) {
     }
 }
 
+/** Text mode: the whole conversation, full lines, scrolled to the newest; text can be selected. */
+@Composable
+fun Conversation(lines: List<CaptionLine>, modifier: Modifier = Modifier) {
+    val scroll = rememberScrollState()
+    val last = lines.lastOrNull()
+    LaunchedEffect(last?.id, last?.text?.length) { scroll.animateScrollTo(scroll.maxValue) }
+    SelectionContainer(modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+        Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            lines.forEach { line ->
+                val user = line.speaker == Speaker.User
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (user) Arrangement.End else Arrangement.Start) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (user) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (user) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.widthIn(max = 320.dp),
+                    ) {
+                        Text(line.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Text mode input: focused (keyboard up) when shown; Send on the keyboard or the button. */
+@Composable
+fun MessageInput(onSend: (String) -> Unit, modifier: Modifier = Modifier) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val send = {
+        if (text.isNotBlank()) {
+            onSend(text)
+            text = ""
+        }
+    }
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            placeholder = { Text("Message Purple") },
+            maxLines = 4,
+            shape = RoundedCornerShape(24.dp),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { send() }),
+            modifier = Modifier.weight(1f).focusRequester(focus),
+        )
+        FilledIconButton(onClick = send, enabled = text.isNotBlank()) { Icon(SheetIcons.Send, contentDescription = "Send") }
+    }
+}
+
 @Composable
 fun SourceCards(sources: List<SourceCard>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
     AnimatedVisibility(
@@ -276,7 +362,9 @@ private fun ErrorPanel(reason: String, onRetry: () -> Unit) {
 @Composable
 fun SheetToolbar(state: SheetUiState, actions: SheetActions, modifier: Modifier = Modifier) {
     HorizontalFloatingToolbar(expanded = true, modifier = modifier) {
-        Toggle(state.muted, actions.onMute, if (state.muted) SheetIcons.MicOff else SheetIcons.Mic, if (state.muted) "Unmute" else "Mute")
+        if (!state.textMode) {
+            Toggle(state.muted, actions.onMute, if (state.muted) SheetIcons.MicOff else SheetIcons.Mic, if (state.muted) "Unmute" else "Mute")
+        }
         Toggle(state.cameraOn, actions.onCamera, SheetIcons.Camera, "Camera")
         Toggle(state.sharingScreen, actions.onShareScreen, SheetIcons.Screen, "Share screen")
         ThinkToggle(state, actions.onThinkHarder)

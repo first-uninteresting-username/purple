@@ -31,6 +31,7 @@ class FakeLiveSession(val setup: LiveSetup) : LiveSession {
     val toolResponses = mutableListOf<ToolResponse>()
     val contextUpdates = mutableListOf<Pair<String?, LiveTools?>>()
     val seeded = mutableListOf<List<HistoryTurn>>()
+    val textSent = mutableListOf<String>()
     var closed = false
 
     fun emit(e: LiveEvent) { ch.trySend(e) }
@@ -38,7 +39,7 @@ class FakeLiveSession(val setup: LiveSetup) : LiveSession {
 
     override suspend fun sendAudio(pcm16k: ByteArray) { audioSent += pcm16k }
     override suspend fun sendVideoFrame(jpeg: ByteArray) {}
-    override suspend fun sendText(text: String) {}
+    override suspend fun sendText(text: String) { textSent += text }
     override suspend fun seedHistory(turns: List<HistoryTurn>) { seeded += turns }
     override suspend fun sendToolResponses(responses: List<ToolResponse>) { toolResponses += responses }
     override suspend fun updateContext(systemInstruction: String?, tools: LiveTools?) { contextUpdates += systemInstruction to tools }
@@ -63,15 +64,17 @@ class FakeAudio : AssistantAudio {
     var turnEnds = 0
     var started = false
     var stopped = false
+    /** Between start and stop (speaker + focus held). */
+    var running = false
     override val inputLevel: StateFlow<Float> = MutableStateFlow(0f)
     override val outputLevel: StateFlow<Float> = MutableStateFlow(0f)
     override val focus = MutableStateFlow(AudioFocusState())
-    override fun start() { started = true; stopped = false }
+    override fun start() { started = true; stopped = false; running = true }
     override fun microphone(): Flow<ByteArray> = mic
     override fun play(pcm24k: ByteArray) { played += pcm24k }
     override fun endOfTurn() { turnEnds++ }
     override fun flush() { flushes++ }
-    override fun stop() { stopped = true }
+    override fun stop() { stopped = true; running = false }
 }
 
 class FakeUsageDao : UsageDao {

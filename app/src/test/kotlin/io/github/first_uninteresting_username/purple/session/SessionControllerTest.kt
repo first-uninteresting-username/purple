@@ -369,4 +369,72 @@ class SessionControllerTest {
         runCurrent()
         assertThat(s.closed).isFalse()
     }
+
+    @Test fun `text mode stops mic and speaker, sends typed text and reads the transcription`() = runTest {
+        val c = controller(silence = null)
+        val s = live(c)
+        assertThat(audio.mic.subscriptionCount.value).isEqualTo(1)
+        c.setTextMode(true)
+        runCurrent()
+        assertThat(c.ui.value.textMode).isTrue()
+        assertThat(audio.mic.subscriptionCount.value).isEqualTo(0)
+        assertThat(audio.running).isFalse()
+        assertThat(s.contextUpdates.last().first).contains("typing to you")
+
+        c.sendTyped("  What's the weather?  ")
+        runCurrent()
+        assertThat(s.textSent).containsExactly("What's the weather?")
+        assertThat(c.ui.value.presence).isEqualTo(Presence.Thinking)
+        assertThat(c.ui.value.captions.single().speaker).isEqualTo(Speaker.User)
+
+        s.emit(LiveEvent.OutputTranscript("Sunny."))
+        s.emit(LiveEvent.Audio(byteArrayOf(9, 9)))
+        s.emit(LiveEvent.TurnComplete(null))
+        runCurrent()
+        assertThat(audio.played).isEmpty()
+        assertThat(c.ui.value.captions.map { it.text }).containsExactly("What's the weather?", "Sunny.").inOrder()
+        assertThat(c.ui.value.presence).isEqualTo(Presence.Listening)
+
+        c.setTextMode(false)
+        runCurrent()
+        assertThat(audio.running).isTrue()
+        assertThat(audio.mic.subscriptionCount.value).isEqualTo(1)
+        assertThat(s.contextUpdates.last().first).doesNotContain("typing to you")
+    }
+
+    @Test fun `blank typed text is not sent`() = runTest {
+        val c = controller(silence = null)
+        val s = live(c)
+        c.setTextMode(true)
+        c.sendTyped("   ")
+        runCurrent()
+        assertThat(s.textSent).isEmpty()
+        assertThat(c.ui.value.captions).isEmpty()
+    }
+
+    @Test fun `text mode never ends on silence`() = runTest {
+        val c = controller(silence = 10)
+        val s = live(c)
+        c.setTextMode(true)
+        runCurrent()
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertThat(s.closed).isFalse()
+        c.setTextMode(false)
+        runCurrent()
+        advanceTimeBy(11_000)
+        runCurrent()
+        assertThat(s.closed).isTrue()
+    }
+
+    @Test fun `ending in text mode leaves audio stopped`() = runTest {
+        val c = controller()
+        val s = live(c)
+        c.setTextMode(true)
+        runCurrent()
+        c.end()
+        runCurrent()
+        assertThat(s.closed).isTrue()
+        assertThat(audio.running).isFalse()
+    }
 }

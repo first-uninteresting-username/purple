@@ -20,9 +20,18 @@ data class SetupInput(
     val googleGrounding: Boolean,
     val proactiveVideo: Boolean,
     val resumptionHandle: String? = null,
+    /** Text mode: the user types and reads; the model's audio isn't played (PLAN.md "Modes"). */
+    val textMode: Boolean = false,
 )
 
 object SetupBuilder {
+    /**
+     * Live native-audio models only answer in audio, so text mode still gets audio: the app mutes
+     * it and shows the output transcription. This tells the model to write for reading.
+     */
+    const val TEXT_MODE = """Right now the user is typing to you and reads your replies on screen; your voice is not played.
+Reply as in a chat: you may go a little longer when it helps, still in plain sentences without markdown."""
+
     const val PERSONA = """You are Purple, a voice assistant on the user's Android phone.
 Speak briefly: one to three sentences, then offer to go deeper if there is more.
 Never use markdown, lists or URLs in speech; name sources in words ("according to the BBC").
@@ -61,6 +70,7 @@ If a tool says the phone is locked or a contact isn't visible to Purple, tell th
             append("\nThe phone is locked: personal tools (contacts, messages, calendar, memory, history, phone control) ")
             append("need the user to unlock first.")
         }
+        if (input.textMode) append("\n\n").append(TEXT_MODE.trimIndent())
         if (input.memories.isNotEmpty()) {
             append("\n\nThings the user asked you to remember:")
             input.memories.forEach { append("\n- ").append(it.replace('\n', ' ')) }
