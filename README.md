@@ -43,13 +43,14 @@ tooling: `./gradlew :core:live:test :core:tools:test`.
 
 ## Releases (tag → signed APK → GitHub release, for Obtainium)
 
-1. One-time: create a release key (keep it safe, e.g. in sops; never commit it):
-   `keytool -genkeypair -v -keystore purple-release.jks -alias purple -keyalg RSA -keysize 4096 -validity 10000`
-2. Add these repository secrets (Settings → Secrets and variables → Actions):
-   - `PURPLE_KEYSTORE_BASE64`: `base64 -w0 purple-release.jks`
-   - `PURPLE_KEYSTORE_PASSWORD`, `PURPLE_KEY_ALIAS` (e.g. `purple`), `PURPLE_KEY_PASSWORD`
-3. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`. The **Release** workflow checks for
-   Play services, runs the tests, builds the signed release APK (`purple-0.2.0.apk` + `.sha256`) and
+1. The release keystore and its passwords are in `secrets/release.yaml`, encrypted with sops to the
+   age key of the maintainer's machine (`.sops.yaml`). Decrypt it with
+   `run0 sops-easy -d secrets/release.yaml`. Never commit the decrypted keystore.
+2. The **Release** workflow reads the same values from the repository secrets
+   `PURPLE_KEYSTORE_BASE64`, `PURPLE_KEYSTORE_PASSWORD`, `PURPLE_KEY_ALIAS` and `PURPLE_KEY_PASSWORD`
+   (already set; to restore them, decrypt the sops file and `gh secret set` each value).
+3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`. The **Release** workflow checks for
+   Play services, runs the tests, builds the signed release APK (`purple-X.Y.Z.apk` + `.sha256`) and
    creates the GitHub release with generated notes.
 4. Obtainium: add `https://github.com/first-uninteresting-username/purple`.
 

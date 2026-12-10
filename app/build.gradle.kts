@@ -21,7 +21,7 @@ android {
 
     signingConfigs {
         // Shared, public debug key (tools/signing/debug.keystore, password "android") so every CI
-        // debug APK upgrades the previous one in place. Release signing comes from sops (later).
+        // debug APK upgrades the previous one in place. Release signing: see below.
         getByName("debug") {
             storeFile = rootProject.file("tools/signing/debug.keystore")
             storePassword = "android"
