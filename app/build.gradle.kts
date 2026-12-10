@@ -57,6 +57,7 @@ dependencies {
     implementation(project(":core:audio"))
     implementation(project(":core:vision"))
     implementation(project(":core:tools"))
+    implementation(project(":core:t3"))
     implementation(project(":core:data"))
     implementation(project(":feature:sheet"))
     implementation(project(":feature:history"))

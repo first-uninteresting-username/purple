@@ -9,8 +9,36 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 
 /** A paired server: where it is and the bearer token from the pairing exchange (docs/t3code.md). */
-data class T3Credentials(val origin: String, val accessToken: String, val expiresAtEpochMs: Long?) {
-    override fun toString() = "T3Credentials(origin=$origin, accessToken=<redacted>, expiresAtEpochMs=$expiresAtEpochMs)"
+data class T3Credentials(
+    val origin: String,
+    val accessToken: String,
+    val expiresAtEpochMs: Long?,
+    /** The server's name (`/.well-known/t3/environment` label), for "Paired with nisha". */
+    val serverLabel: String? = null,
+) {
+    override fun toString() = "T3Credentials(origin=$origin, accessToken=<redacted>, expiresAtEpochMs=$expiresAtEpochMs, serverLabel=$serverLabel)"
+
+    fun expired(nowMs: Long) = expiresAtEpochMs != null && nowMs >= expiresAtEpochMs
+
+    /** For the encrypted key store (never logged). */
+    fun encode(): String = kotlinx.serialization.json.buildJsonObject {
+        put("origin", JsonPrimitive(origin))
+        put("accessToken", JsonPrimitive(accessToken))
+        expiresAtEpochMs?.let { put("expiresAt", JsonPrimitive(it)) }
+        serverLabel?.let { put("serverLabel", JsonPrimitive(it)) }
+    }.toString()
+
+    companion object {
+        fun decode(s: String): T3Credentials? = runCatching {
+            val o = kotlinx.serialization.json.Json.parseToJsonElement(s).jsonObject
+            T3Credentials(
+                origin = (o["origin"] as JsonPrimitive).content,
+                accessToken = (o["accessToken"] as JsonPrimitive).content,
+                expiresAtEpochMs = (o["expiresAt"] as? JsonPrimitive)?.content?.toLongOrNull(),
+                serverLabel = (o["serverLabel"] as? JsonPrimitive)?.content,
+            )
+        }.getOrNull()
+    }
 }
 
 /** `GET /.well-known/t3/environment`. */

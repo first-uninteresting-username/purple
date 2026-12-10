@@ -29,6 +29,8 @@ class SettingsScreenTest {
         onModel = { events += "model:$it" },
         onVoice = { events += "voice:$it" },
         onPreviewVoice = { events += "preview:$it" },
+        onPairT3 = { events += "pair:$it" },
+        onUnpairT3 = { events += "unpair" },
     )
 
     private fun show(state: SettingsUiState) = compose.setContent {
@@ -85,5 +87,22 @@ class SettingsScreenTest {
     @Test fun `exa key status is shown`() {
         show(SettingsUiState(exaKeySet = true, exaCheck = KeyCheck.Failed("Exa rejected this key.")))
         compose.onNodeWithText("Exa rejected this key.").assertExists()
+    }
+
+    @Config(qualifiers = "w411dp-h2400dp")
+    @Test fun `pasting a pairing link pairs`() {
+        show(SettingsUiState())
+        compose.onNodeWithText("Pairing link").performTextInput(" https://t3.example.net/pair#token=X ")
+        compose.onNodeWithText("Pair with T3 Code").performClick()
+        assertThat(events).containsExactly("pair:https://t3.example.net/pair#token=X")
+    }
+
+    @Config(qualifiers = "w411dp-h2400dp")
+    @Test fun `paired server shows its status and can be forgotten`() {
+        show(SettingsUiState(t3 = T3Pairing.Paired("nisha", "Connected · 4 projects")))
+        compose.onNodeWithText("Paired with nisha").assertExists()
+        compose.onNodeWithText("Connected · 4 projects").assertExists()
+        compose.onNodeWithText("Forget this server").performClick()
+        assertThat(events).containsExactly("unpair")
     }
 }

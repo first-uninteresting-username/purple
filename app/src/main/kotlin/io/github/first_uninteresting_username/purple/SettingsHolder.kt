@@ -13,7 +13,13 @@ import io.github.first_uninteresting_username.purple.core.live.catalog.VoicePrev
 import io.github.first_uninteresting_username.purple.core.live.catalog.VoicePreviewer
 import io.github.first_uninteresting_username.purple.core.live.session.LiveConnector
 import io.github.first_uninteresting_username.purple.core.live.session.LiveFailure
+import io.github.first_uninteresting_username.purple.core.t3.PairingLink
+import io.github.first_uninteresting_username.purple.core.t3.T3Credentials
+import io.github.first_uninteresting_username.purple.core.t3.T3Exception
+import io.github.first_uninteresting_username.purple.core.t3.T3Failure
+import io.github.first_uninteresting_username.purple.core.t3.T3HttpClient
 import io.github.first_uninteresting_username.purple.core.tools.exa.ExaKeyStatus
+import io.github.first_uninteresting_username.purple.feature.settings.T3Pairing
 import io.github.first_uninteresting_username.purple.feature.settings.VoicePreview
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -46,6 +52,7 @@ class SettingsHolder(
     private val liveConnector: (String) -> LiveConnector,
     private val previewCache: VoicePreviewCache,
     private val clips: ClipOutput,
+    private val t3: T3HttpClient,
 ) {
     private var previewJob: Job? = null
 
@@ -65,7 +72,59 @@ class SettingsHolder(
         onModel = { id -> scope.launch { settings.update { it.copy(liveModel = id.removePrefix("models/")) } } },
         onVoice = { id -> scope.launch { settings.update { it.copy(voice = id) } } },
         onPreviewVoice = ::preview,
+        onPairT3 = ::pairT3,
+        onUnpairT3 = { scope.launch { keys.clear(ApiKeyKind.T3_CREDENTIAL); local.update { it.copy(t3 = T3Pairing.NotPaired) } } },
     )
+
+    /** Pairs with a T3 Code server from a pasted pairing link (docs/t3code.md "Pairing and auth"). */
+    fun pairT3(text: String) {
+        val link = PairingLink.parse(text)
+        if (link == null) {
+            local.update { it.copy(t3 = T3Pairing.Failed("That doesn't look like a T3 Code pairing link (…/pair#token=…).")) }
+            return
+        }
+        scope.launch {
+            local.update { it.copy(t3 = T3Pairing.Pairing) }
+            try {
+                val label = runCatching { t3.environment(link.origin).label }.getOrNull()
+                val creds = t3.pair(link).copy(serverLabel = label)
+                keys.set(ApiKeyKind.T3_CREDENTIAL, creds.encode())
+                checkT3(creds)
+            } catch (e: T3Exception) {
+                local.update { it.copy(t3 = T3Pairing.Failed(t3Message(e, pairing = true))) }
+            }
+        }
+    }
+
+    /** Shows the stored pairing and whether the server answers. */
+    fun refreshT3() {
+        scope.launch {
+            val creds = keys.get(ApiKeyKind.T3_CREDENTIAL)?.let(T3Credentials::decode)
+            if (creds == null) local.update { it.copy(t3 = T3Pairing.NotPaired) } else checkT3(creds)
+        }
+    }
+
+    private suspend fun checkT3(creds: T3Credentials) {
+        val name = creds.serverLabel ?: creds.origin
+        local.update { it.copy(t3 = T3Pairing.Paired(name, "Checking…")) }
+        val status = try {
+            val shell = t3.shell(creds)
+            "Connected · ${shell.projects.size} projects, ${shell.activeThreads().size} threads"
+        } catch (e: T3Exception) {
+            t3Message(e, pairing = false)
+        }
+        local.update { it.copy(t3 = T3Pairing.Paired(name, status)) }
+    }
+
+    private fun t3Message(e: T3Exception, pairing: Boolean) = when (e.failure) {
+        T3Failure.Unauthorized ->
+            if (pairing) "The pairing link was already used or has expired (they last 5 minutes). Make a new one with `t3 pair`."
+            else "T3 Code no longer accepts this phone (revoked or expired). Forget it and pair again."
+        T3Failure.ScopeMissing -> "The pairing link doesn't allow reading and running threads. Make one with the default scopes."
+        T3Failure.Incompatible -> "This T3 Code version speaks a different protocol; update T3 Code or Purple."
+        T3Failure.Network -> "Can't reach T3 Code right now (tunnel down, or Purple has no network permission)."
+        T3Failure.NotFound, T3Failure.Server -> "T3 Code answered with an error: ${e.message}"
+    }
 
     /** Validates the saved Exa key (free call). */
     fun checkExaKey() {

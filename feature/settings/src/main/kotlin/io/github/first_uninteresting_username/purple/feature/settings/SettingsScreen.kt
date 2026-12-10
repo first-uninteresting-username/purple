@@ -61,7 +61,17 @@ data class SettingsUiState(
     val voicesLoading: Boolean = false,
     /** The voice preview being generated/played, if any. */
     val preview: VoicePreview? = null,
+    val t3: T3Pairing = T3Pairing.NotPaired,
 )
+
+/** The T3 Code connection in settings (PLAN.md "T3 Code"). */
+sealed interface T3Pairing {
+    data object NotPaired : T3Pairing
+    data object Pairing : T3Pairing
+    /** [status]: "Connected · 4 projects", "Can't reach it right now", … */
+    data class Paired(val server: String, val status: String?) : T3Pairing
+    data class Failed(val message: String) : T3Pairing
+}
 
 /** A voice preview in the picker (short Live session per voice, cached; docs/verify.md (c)). */
 data class VoicePreview(val voiceId: String, val status: Status) {
@@ -80,6 +90,8 @@ data class SettingsActions(
     val onModel: (String) -> Unit = {},
     val onVoice: (String?) -> Unit = {},
     val onPreviewVoice: (String) -> Unit = {},
+    val onPairT3: (String) -> Unit = {},
+    val onUnpairT3: () -> Unit = {},
     val onBack: () -> Unit = {},
 )
 
@@ -110,9 +122,49 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
             onClear = actions.onClearExaKey,
         )
         HorizontalDivider()
+        T3Section(state.t3, actions.onPairT3, actions.onUnpairT3)
+        HorizontalDivider()
         ModelSection(state.model, state.models, actions.onModel)
         HorizontalDivider()
         VoiceSection(state.voice, state.voices, state.voicesLoading, state.preview, actions.onVoice, actions.onPreviewVoice)
+    }
+}
+
+@Composable
+private fun T3Section(t3: T3Pairing, onPair: (String) -> Unit, onUnpair: () -> Unit) {
+    var link by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("T3 Code", style = MaterialTheme.typography.titleMedium)
+        when (t3) {
+            T3Pairing.NotPaired -> Text("Not paired. Ask about your coding threads by voice once paired.", style = MaterialTheme.typography.bodyMedium)
+            T3Pairing.Pairing -> Text("Pairing…", style = MaterialTheme.typography.bodyMedium)
+            is T3Pairing.Paired -> {
+                Text("Paired with ${t3.server}", style = MaterialTheme.typography.bodyMedium)
+                t3.status?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
+            }
+            is T3Pairing.Failed -> Text(t3.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        }
+        if (t3 !is T3Pairing.Paired) {
+            OutlinedTextField(
+                value = link,
+                onValueChange = { link = it.trim() },
+                label = { Text("Pairing link") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                "On your computer run `t3 pair` (or T3 Code → Settings → Connections → Pair a device) and paste the link here.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(onClick = { onPair(link); link = "" }, enabled = link.isNotBlank() && t3 != T3Pairing.Pairing) { Text("Pair with T3 Code") }
+        } else {
+            TextButton(onClick = onUnpair) { Text("Forget this server") }
+            Text(
+                "Forgetting only deletes the credential on this phone; revoke the \"Purple\" connection in T3 Code too.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

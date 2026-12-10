@@ -41,4 +41,14 @@ class ModelsTest {
         val s = shell.apply(ShellEvent.ThreadUpdated(updated)).apply(ShellEvent.ThreadRemoved(shell.threads[0].id))
         assertThat(s.threads.map { it.status }).containsExactly(ThreadStatus.Waiting, ThreadStatus.Completed)
     }
+
+    @Test fun `credentials round trip through their stored form and never print the token`() {
+        val c = T3Credentials("https://t3.example.net", "SECRET", 1_800_000_000_000, "nisha")
+        assertThat(T3Credentials.decode(c.encode())).isEqualTo(c)
+        assertThat(T3Credentials.decode(T3Credentials("o", "t", null).encode())).isEqualTo(T3Credentials("o", "t", null))
+        assertThat(T3Credentials.decode("garbage")).isNull()
+        assertThat(c.toString()).doesNotContain("SECRET")
+        assertThat(c.expired(1_800_000_000_000)).isTrue()
+        assertThat(c.expired(1_700_000_000_000)).isFalse()
+    }
 }

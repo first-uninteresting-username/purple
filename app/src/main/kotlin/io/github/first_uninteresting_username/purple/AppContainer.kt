@@ -32,6 +32,7 @@ import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
 import io.github.first_uninteresting_username.purple.core.audio.device.ClipPlayer
 import io.github.first_uninteresting_username.purple.core.live.catalog.FileVoicePreviewCache
+import io.github.first_uninteresting_username.purple.core.t3.T3HttpClient
 import io.github.first_uninteresting_username.purple.core.tools.exa.ExaClient
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -134,7 +135,10 @@ class AppContainer(private val context: Context) {
             override fun play(pcm24k: ByteArray) = clipPlayer.play(pcm24k)
             override fun stop() = clipPlayer.stop()
         },
+        t3 = t3Http,
     )
+
+    val t3Http = T3HttpClient(http)
 
     suspend fun hasGeminiKey(): Boolean = keys.isSet(ApiKeyKind.GEMINI).first()
 }
