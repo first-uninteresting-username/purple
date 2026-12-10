@@ -15,11 +15,13 @@ import kotlinx.serialization.json.putJsonObject
 data class ThreadDefaults(val modelSelection: JsonObject, val runtimeMode: String)
 
 /** The orchestration calls Purple makes over one [T3RpcConnection]. */
-class T3Orchestration(private val rpc: T3RpcConnection, private val newId: () -> String = { UUID.randomUUID().toString() }) {
-    fun shell(): Flow<ShellEvent> = rpc.stream("orchestration.subscribeShell", JsonObject(emptyMap())).mapNotNull(T3Json::shellEvent)
+class T3Orchestration(private val rpc: T3RpcConnection, private val newId: () -> String = { UUID.randomUUID().toString() }) : T3Link {
+    override fun close() = rpc.close()
+
+    override fun shell(): Flow<ShellEvent> = rpc.stream("orchestration.subscribeShell", JsonObject(emptyMap())).mapNotNull(T3Json::shellEvent)
 
     /** Starts a thread in [projectId] with [text] as its first message; returns the thread id. */
-    suspend fun launchThread(projectId: String, title: String, text: String, defaults: ThreadDefaults): String {
+    override suspend fun launchThread(projectId: String, title: String, text: String, defaults: ThreadDefaults): String {
         val threadId = newId()
         val result = rpc.call("orchestration.launchThread", buildJsonObject {
             put("commandId", newId())
@@ -37,7 +39,7 @@ class T3Orchestration(private val rpc: T3RpcConnection, private val newId: () ->
     }
 
     /** Sends [text] to a thread; a busy thread gets it as its next turn (nothing is interrupted). */
-    suspend fun sendMessage(threadId: String, text: String) {
+    override suspend fun sendMessage(threadId: String, text: String) {
         rpc.call("orchestration.dispatchCommand", buildJsonObject {
             put("type", "message.dispatch")
             put("createdBy", "user")
