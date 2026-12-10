@@ -41,32 +41,32 @@ Each task: break it into small commits, CI green, tick it. Shared rules are in t
 - [x] D4 M4 history: write conversation, turn, source and tool-call rows from the session
       controller; attach usage/cost rows to their conversation; retention settings wired to the
       existing cleanup.
-- [ ] D5 M4 history screen in `:feature:history` (adaptive list/detail, captions, sources, cost),
+- [x] D5 M4 history screen in `:feature:history` (adaptive list/detail, captions, sources, cost),
       reachable from the launcher screen; resume/reference past conversations if the plan says so.
-- [ ] D6 M4 memory tools (save/recall/forget on the existing memories table, confirmation and
+- [x] D6 M4 memory tools (save/recall/forget on the existing memories table, confirmation and
       lock-screen rules) and export/import (format per PLAN.md).
-- [ ] D7 M5 camera in `:core:vision`: CameraX preview in the sheet, front/back switch, frames to
+- [x] D7 M5 camera in `:core:vision`: CameraX preview in the sheet, front/back switch, frames to
       Live at the planned rate/resolution, toolbar Camera button, media-sharing overlay, video cost.
-- [ ] D8 M5 screen: one-shot screen (assist data/screenshot from the session where possible),
+- [x] D8 M5 screen: one-shot screen (assist data/screenshot from the session where possible),
       continuous screen sharing via MediaProjection (foreground service type, stop control),
       toolbar Share screen button, Proactive Video toggle.
-- [ ] D9 M6 device actions part 1: timers, alarms, reminders; open apps, links, maps.
-- [ ] D10 M6 device actions part 2: calls, SMS, share; media control and the device settings the
+- [x] D9 M6 device actions part 1: timers, alarms, reminders; open apps, links, maps.
+- [x] D10 M6 device actions part 2: calls, SMS, share; media control and the device settings the
       plan lists. Runtime permissions requested only when a tool first needs them.
-- [ ] D11 M7 accessibility agent part 1 in `:a11yservice`: AccessibilityService, compact node-tree
+- [x] D11 M7 accessibility agent part 1 in `:a11yservice`: AccessibilityService, compact node-tree
       serialization for the model, actions (tap, type, scroll, back/home, open app) as tools.
-- [ ] D12 M7 part 2: every side-effecting step through the confirmation gate, a global stop that
+- [x] D12 M7 part 2: every side-effecting step through the confirmation gate, a global stop that
       always works (notification + sheet), Acting presence drift toward the target, enable/explain
       screen in settings.
-- [ ] D13 M8 MCP client: Streamable HTTP client (check the current spec and whether an official
+- [x] D13 M8 MCP client: Streamable HTTP client (check the current spec and whether an official
       Kotlin SDK fits; note the choice), server config in settings (URL, auth header in the key
       store), per-server tool allowlists, dynamic tool registration with side-effect/confirmation
       defaults, context update when the tool set changes. Tests against a fake MCP server.
-- [ ] D14 M9 onboarding in `:feature:onboarding` (keys, permissions, default assistant via
+- [x] D14 M9 onboarding in `:feature:onboarding` (keys, permissions, default assistant via
       Settings.ACTION_VOICE_INPUT_SETTINGS, cost caps), reusing the existing settings pieces.
-- [ ] D15 M9 settings polish per PLAN.md and a debug panel (Live events, tool calls, reconnects,
+- [x] D15 M9 settings polish per PLAN.md and a debug panel (Live events, tool calls, reconnects,
       costs).
-- [ ] D16 M9 release CI: signed tag builds (signing from GitHub secrets, never committed), GMS-free
+- [x] D16 M9 release CI: signed tag builds (signing from GitHub secrets, never committed), GMS-free
       check kept, release notes. Document the secrets the user must add in README.
 
 ## Done earlier (night 2026-12-10, PR #1)
@@ -216,11 +216,77 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   Retention cleanup runs at app start, after each session and when the setting changes; settings
   has the retention choice and "Delete all history…".
 
+- D5: history screen in `:feature:history`: FTS prefix search (`eiffel tow` → `eiffel* tow*`, 200 ms
+  debounce), list/detail side by side at ≥840 dp, one pane on phones; detail shows both sides,
+  sources (Custom Tab), Gemini/Exa cost split, tool-call count, delete. No "resume a past
+  conversation" (the plan doesn't ask for it). Reached from the launcher ("History").
+- D6: memory tools `remember` (Creates → confirm), `forget` (Deletes → confirm; by words or id),
+  `list_memories`; all need unlock (memory is personal). Memory list with "Forget" in settings.
+  Backup file: `PURPLEB1` ‖ salt ‖ PBKDF2-HMAC-SHA256 iterations (600k) ‖ IV ‖ AES-256-GCM(gzip
+  JSON v1) with the header as AAD; settings + memories + history (no keys, no T3 pairing, no
+  thumbnails). Import merges (settings replaced, memories/conversations deduplicated). Passphrase
+  ≥ 8 characters to export.
+- D7: CameraX 1.7.0 (`camera-compose` `CameraXViewfinder`), bound to the window lifecycle (stops in
+  the background as Android requires; no camera FGS type). Frames: RGBA analysis at ~720p →
+  `FrameGate` (≤1 fps, skip frames whose 16×16 luma signature changed <2%, keep-alive every 10 s)
+  → JPEG q70, longer side ≤768 px. Camera permission asked on first use via `PermissionActivity`.
+  Layout simplified: viewfinder (55% height) above a small shape + captions instead of the shape
+  overlaid on the viewfinder.
+- D8: one-shot screen = assist text (AssistStructure, flattened ≤6000 chars) + screenshot captured in
+  `onHandleAssist/onHandleScreenshot`, kept in memory for the session only, sent only through the
+  `view_screen` tool (unlock needed), which marks "Screen shared". Continuous sharing: consent each
+  time (`ScreenShareActivity`), the session service switches to `microphone|mediaProjection`, a
+  ≤768 px virtual display feeds the same FrameGate; stop from the toolbar, the notification or
+  the system. Proactive Video: chip in the sheet while camera/screen is shared; applied by
+  reconnecting with the resumption handle and the new setup flag (unverified that the server
+  accepts that change on resume: manual check).
+- D9: timers/alarms via AlarmClock intents (skip UI), allowed on the lock screen and NOT confirmed
+  (the user just said it; easy to undo) — a deliberate reading of "creates asks". Reminders:
+  within 24 h a labelled alarm, later a prefilled calendar insert (user saves; needs unlock,
+  confirms). open_app (launcher query, unique fuzzy match), open_url (https only, Custom Tab),
+  navigate (`geo:0,0?q=`, any maps app).
+- D10: find_contact / call (Calls → confirm; CALL_PHONE asked on first use, dialer fallback) /
+  draft_message (SMS composer; the user sends) / share_to_app (share sheet or named app) /
+  media_control (media key events) / set_volume / flashlight / do_not_disturb (opens policy
+  access settings when not granted) / settings_panel. Contacts not found = "not visible to Purple"
+  (Contact Scopes). Media, volume, flashlight work locked; the rest need unlock.
+- D11/D12: `:a11yservice` (`PurpleAccessibilityService`, exported=false, no event handling; reads
+  and acts only when a tool asks). Tree → compact text `[id] Role "label" (actions)`, layout
+  containers skipped, ≤250 lines; ids map to the snapshot's node infos. Tools: read_screen, tap,
+  tap_confirmed (Sends → confirm; plain `tap` refuses labels like send/pay/delete/call/share/
+  post/buy…), type_text, scroll, phone_action (back/home/recents/notifications/quick settings).
+  Every agent tool needs unlock. Global stop: red "Stop phone control" button in the sheet once
+  the agent acted (and while Acting) + notification action; after Stop every agent tool refuses
+  for the rest of the session and the model is told. Acting presence drifts up to 24 dp toward
+  the node being acted on. Settings section explains + opens Accessibility / App info.
+- D13: own MCP client on OkHttp (not the Kotlin SDK: it would add Ktor as a second HTTP stack for
+  four calls). Initialize with 2025-11-25 (+ `Mcp-Session-Id`), stateless 2026-07-28 fallback
+  when the server has no `initialize`; `MCP-Protocol-Version` header + `_meta` version on every
+  request; JSON or SSE responses. Tools named `mcp_<server>_<tool>` (≤64), JSON Schema reduced to
+  Gemini's subset; readOnlyHint → silent, destructiveHint → Deletes, else Sends (confirm); all
+  need unlock. Per-server allowlist (null = all tools); auth header (bare token → "Bearer …") in
+  the encrypted key store (`ApiKeyStore.setNamed`). Tools load at session start (5 s per server,
+  failing servers skipped); editing servers mid-session rebuilds the tool set and sends a context
+  update. No listening for `tools/list_changed`.
+- D14: onboarding checklist (`:feature:onboarding`) on first run (`onboardingDone` false) and from
+  "Setup checklist" on the home screen. Required: working Gemini key + microphone; everything else
+  optional. "Assistant gesture" can't be detected, so the user ticks "It's on".
+- D15: settings: language hint, thinking default, silence timeout (5/10/20/30/60 s/never),
+  confirmations on/off (off = `SessionToolPolicy.skipConfirmations`; the model can still force a
+  prompt), lock-screen scope (everything needs unlock = tools wrapped with lockScreenAllowed false),
+  earcons, custom instructions, monthly total + cap, per-tool toggles, Google grounding shown as
+  off (open question). Debug panel: in-memory ring buffer (300) of Live events, tool calls with
+  latency, usage tokens, reconnects, errors, costs; never persisted.
+- D16: `.github/workflows/release.yml` on `v*` tags (GMS check, tests, signed `assembleRelease`
+  from secrets `PURPLE_KEYSTORE_BASE64`, `PURPLE_KEYSTORE_PASSWORD`, `PURPLE_KEY_ALIAS`,
+  `PURPLE_KEY_PASSWORD`, GitHub release with generated notes + sha256). Not dispatchable until it
+  is on `main`; CI builds the minified release APK unsigned on every run instead. README documents
+  the secrets.
+
 ## Stubbed / not started (outside N1–N14)
-- Empty modules: `:core:vision`, `:a11yservice`, `:feature:history`, `:feature:onboarding`.
-- Camera, screen sharing, Proactive Video, device tools (timers, calls, SMS…), memory tools,
-  accessibility agent, MCP client: not started. Toolbar Camera / Share screen buttons do nothing.
-- Full onboarding, history screen, debug panel: not started.
+- Launcher shortcuts "Camera" and "Screen" (PLAN.md entry points) are not added; only "Talk".
+- Share target takes text/links only (images would need a vision path into the first turn).
+- QR scanning for T3 pairing (paste the link).
 - `AndroidKeystoreCipher` is only exercised on a device (JVM tests use a software AES-GCM cipher).
 
 ## Needs a manual check on the phone (no device overnight)
@@ -246,6 +312,25 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   in <thread>" (card in the sheet), "tell <thread> to …" (confirm chip), "start a thread in <project>
   to …"; stay in the session and hear "<thread> finished". Check the `/ws` upgrade works through the
   Cloudflare tunnel (wss).
+- Audio routing: BT headset (SCO and LE audio) mic + speaker, wired headset, switching mid-session
+  ("Audio moved to …"), music ducking still fine on the voice-communication usage. Headset button:
+  press interrupts / ends; long-press or car voice button starts Purple (VOICE_COMMAND).
+- QS tile, "Talk" shortcut, sharing a link into "Ask Purple".
+- History: a conversation appears after a session with turns, sources, cost; search; retention.
+- Memory: "remember that I prefer metric" → confirm chip → in settings; new session knows it.
+  Backup export → import on a fresh install.
+- Camera: viewfinder, front/back, the model describes what it sees; camera stops when Purple goes
+  to the background. Share screen: consent dialog, model sees the screen, Stop from notification.
+  view_screen after invoking over an app (needs "Use text from screen"/"Use screenshot" on in the
+  assistant settings). Proactive Video toggle (check the reconnect accepts it).
+- Device tools: timers/alarms in the GrapheneOS Clock, calendar reminder, open apps, maps (geo:)
+  with Organic Maps or similar, calls (CALL_PHONE prompt), SMS draft, share to Signal, media keys,
+  volume, flashlight, DND access flow, Wi-Fi/BT panels. Activity launches while the sheet is
+  hidden may be blocked by background-activity-start rules.
+- Phone control: enable via restricted settings + Accessibility; "open Signal and tell Ana I'm
+  late" → taps without asking, Send asks; Stop button works mid-task.
+- MCP: add a server with a token, tools list/allowlist, a read tool runs silently, a write tool asks.
+- Onboarding on a fresh install; settings toggles take effect next session.
 
 ## Questions for the user
 - The Gemini key's project has no Google Search grounding quota (Live closes with 1011 "exceeded
@@ -258,8 +343,9 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   text; audio nuance and earlier tool results only as transcript). OK?
 
 ## Run log
-- Auto run 1 (2026-12-10 11:29): opened draft PR #2. D1 done. D2 built (see decisions); CI pending
-  at the time of writing.
+- Auto run 1 (2026-12-10 11:29): opened draft PR #2; D1–D16 built, each pushed and checked on CI
+  (two transient Gradle plugin-portal failures on CI were re-runs). Release workflow can only be
+  dispatched once merged to main.
 - Run 1 (2026-12-09 ~23:00): wrote the N1 scaffold but hit an API rate limit before committing.
 - Run 2 (2026-12-10 00:13): committed N1 scaffold, fixed compileSdk 37.1 + wrapper jar, CI green.
   N2 verify scripts + docs/verify.md done. N3–N8 done, each green on CI (GitHub Actions is the
