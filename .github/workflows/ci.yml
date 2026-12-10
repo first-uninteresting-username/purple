@@ -30,16 +30,10 @@ jobs:
       - name: Unit tests
         run: ./gradlew --stacktrace test
 
-      - name: Screenshots (record; baselines are compared once committed)
-        run: ./gradlew --stacktrace :feature:sheet:recordRoborazziDebug
-
-      - name: Upload screenshots
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: screenshots
-          path: feature/sheet/src/test/screenshots/
-          retention-days: 14
+      # Baselines: feature/sheet/src/test/screenshots (recorded on CI). To update after an
+      # intended UI change, run the "record" job input or `./gradlew recordRoborazziDebug` on x86.
+      - name: Screenshots (verify against baselines)
+        run: ./gradlew --stacktrace :feature:sheet:verifyRoborazziDebug
 
       - name: Lint
         run: ./gradlew --stacktrace :app:lintDebug
