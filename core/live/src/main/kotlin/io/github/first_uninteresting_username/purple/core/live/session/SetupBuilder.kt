@@ -17,7 +17,6 @@ data class SetupInput(
     val customInstructions: String,
     val registry: ToolRegistry,
     val locked: Boolean,
-    val googleGrounding: Boolean,
     val proactiveVideo: Boolean,
     val resumptionHandle: String? = null,
     /** Text mode: the user types and reads; the model's audio isn't played (PLAN.md "Modes"). */
@@ -45,7 +44,7 @@ If a tool says the phone is locked or a contact isn't visible to Purple, tell th
         return LiveSetup(
             model = input.model.removePrefix("models/"),
             systemInstruction = systemInstruction(input),
-            tools = tools(input.registry, input.locked, thinking, input.googleGrounding, profile),
+            tools = tools(input.registry, input.locked, thinking, profile),
             voice = input.voice,
             languageCode = input.languageCode,
             thinkingLevel = thinking,
@@ -55,11 +54,8 @@ If a tool says the phone is locked or a contact isn't visible to Purple, tell th
     }
 
     /** Tool set for the current lock state; also used for `contextUpdate` when the lock state changes. */
-    fun tools(registry: ToolRegistry, locked: Boolean, thinking: ThinkingLevel?, googleGrounding: Boolean, profile: CapabilityProfile): LiveTools {
-        val grounding = googleGrounding && profile.googleSearch
-        val functions = if (grounding && !profile.groundingWithFunctions) emptyList() else registry.declarations(locked, profile.toolCaps(thinking))
-        return LiveTools(functions, grounding)
-    }
+    fun tools(registry: ToolRegistry, locked: Boolean, thinking: ThinkingLevel?, profile: CapabilityProfile): LiveTools =
+        LiveTools(registry.declarations(locked, profile.toolCaps(thinking)))
 
     fun systemInstruction(input: SetupInput): String = buildString {
         append(PERSONA.trimIndent())

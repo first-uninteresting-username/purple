@@ -13,8 +13,6 @@ data class ConversationEntity(
     val endedAt: Long? = null,
     val title: String? = null,
     val model: String,
-    /** Grounded results may only be stored in the user's own history (Gemini API terms). */
-    val usedGoogleGrounding: Boolean = false,
 )
 
 enum class Speaker { USER, MODEL }
@@ -38,7 +36,7 @@ data class TurnEntity(
 @Entity(tableName = "turns_fts")
 data class TurnFts(val text: String)
 
-enum class SourceKind { EXA, GOOGLE }
+enum class SourceKind { EXA }
 
 @Entity(
     tableName = "sources",

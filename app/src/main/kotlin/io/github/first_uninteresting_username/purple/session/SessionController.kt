@@ -296,7 +296,7 @@ class SessionController(
         val level = if (on) ThinkingToggle.harder(cfg.input.thinking, profile) ?: return else cfg.input.thinking
         if (!profile.supportsThinking(level)) return
         thinking = level
-        val tools = SetupBuilder.tools(cfg.input.registry, locked, level, cfg.input.googleGrounding, profile)
+        val tools = SetupBuilder.tools(cfg.input.registry, locked, level, profile)
         session.changeThinking(level, tools) { captions.history() }
         extras.update { it.copy(thinkingHarder = on, thinkingLabel = ThinkingToggle.label(level)) }
     }
@@ -344,7 +344,7 @@ class SessionController(
         current = cfg.copy(input = input)
         dispatcher?.registry = registry
         val profile = CapabilityProfile.forModel(input.model)
-        val tools = SetupBuilder.tools(registry, locked, thinking, input.googleGrounding, profile)
+        val tools = SetupBuilder.tools(registry, locked, thinking, profile)
         scope.launch { session.updateContext(SetupBuilder.systemInstruction(input), tools, supported = profile.contextUpdate) }
     }
 
@@ -355,7 +355,7 @@ class SessionController(
         val cfg = current ?: return
         val input = (current ?: cfg).input.copy(locked = nowLocked)
         val profile = CapabilityProfile.forModel(input.model)
-        val tools = SetupBuilder.tools(input.registry, nowLocked, thinking, input.googleGrounding, profile)
+        val tools = SetupBuilder.tools(input.registry, nowLocked, thinking, profile)
         scope.launch { session.updateContext(SetupBuilder.systemInstruction(input), tools, supported = profile.contextUpdate) }
     }
 
@@ -526,7 +526,6 @@ class SessionController(
                 dispatch(SessionEvent.ToolsCancelled(e.ids))
             }
             is LiveEvent.Usage -> recordUsage(cfg.input.model, e.usage)
-            is LiveEvent.Grounding -> Unit // Google grounding stays off until verified (PROGRESS.md questions).
             is LiveEvent.GoAway, is LiveEvent.ResumptionHandle -> Unit // ResilientLiveSession handles these.
         }
     }

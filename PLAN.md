@@ -10,8 +10,7 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   Fast default (`thinking_level` omitted/MINIMAL: BLOCKING + NON_BLOCKING tools, response
   scheduling SILENT/WHEN_IDLE/INTERRUPT) or LOW/MEDIUM/HIGH (NON_BLOCKING only, track
   `server_content.interaction_status`). 128k context, >2,000 preset voices, Proactive Video,
-  `send_context_update` for mid-session system instruction/tool changes. Google Search grounding
-  supported; code execution, URL context, structured output not.
+  `send_context_update` for mid-session system instruction/tool changes.
 - Session limits: connection ~10 min (GoAway ~60 s before), audio-only 15 min, audio+video 2 min,
   unless context window compression + session resumption are used.
 - Android SDKs: Firebase AI Logic Live (preview; docs list `gemini-3.8-live`, not 4 yet) or
@@ -73,9 +72,8 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
 - `read_url` → `/contents` (full text of a link: from a result, the screen, or a spoken URL).
 - `research` → Exa Agent `POST /agent/runs` `effort: minimal` ($0.012), async; NON_BLOCKING
   tool, model keeps talking, result scheduled in when done. (`/research` endpoint is retired.)
-- Google Search grounding: user setting. If on, the UI must render Google's Search Suggestions
-  with grounded answers, and grounded results may only be stored in the user's own history
-  (Gemini API terms).
+- Web search is Exa only (user, 2026-12-10): Gemini's built-in Google Search tool is not used
+  (no setting, no Search Suggestions UI). History DB v2 drops the per-conversation flag it had.
 - Sources: card carousel slides into the sheet during search; tap → Custom Tab.
 
 ### Reasoning
@@ -136,9 +134,6 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
 - MCP: Live API has no native MCP. The app is the MCP client (official Kotlin MCP SDK, or ADK
   Kotlin 2.0's Android `RemoteMcpToolsetConfig`): list tools → FunctionDeclarations, toolCall →
   `tools/call` → tool response. Per-server tool allowlists; `send_context_update` to swap tool sets.
-- VERIFY in prototype: whether Google Search grounding can be combined with function tools on
-  the Developer API Live endpoint (Vertex docs say no). If not, the Google grounding setting
-  disables all other tools for that session.
 - VERIFY: whether ADK Kotlin supports Live (bidi) sessions on Android, or we drive kotlin-genai
   Live ourselves.
 
@@ -262,8 +257,7 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   to the model too.
 
 ### Settings
-- Keys, Live model, voice, language, thinking default, silence timeout, Google
-  grounding, history retention, memory list, MCP servers, confirmations, lock-screen scope,
+- Keys, Live model, voice, language, thinking default, silence timeout, history retention, memory list, MCP servers, confirmations, lock-screen scope,
   cost + cap, custom instructions, per-tool toggles, export/import (encrypted file: settings +
   memory + history, never keys), debug panel (live event log: tool calls, tokens, latency).
 
@@ -347,10 +341,10 @@ Session lifecycle details:
 
 1. **Spike**: raw voice loop on the GrapheneOS phone: key in settings, connect `gemini-4-live`,
    mic → model → speaker, barge-in, transcription. Answers the VERIFY items (kotlin-genai on
-   Android, Google grounding + functions, thinking level change, voices API previews).
+   Android, thinking level change, voices API previews).
 2. **Assistant shell**: VoiceInteractionService, sheet UI with presence shape + captions,
    state machine, silence timeout, foreground service, lock-screen limits.
-3. **Search**: Exa tools, source cards, cost tracking, Google grounding setting.
+3. **Search**: Exa tools, source cards, cost tracking.
 4. **History & memory**: Room, history screen (adaptive), memory tools, export/import.
 5. **Vision**: camera, one-shot screen, continuous screen share, Proactive Video toggle.
 6. **Device actions**: timers/alarms/reminders, apps/links/maps, calls/SMS/share, media/device.

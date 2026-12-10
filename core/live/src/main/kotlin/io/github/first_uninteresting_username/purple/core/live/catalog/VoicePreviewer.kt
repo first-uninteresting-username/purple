@@ -66,7 +66,7 @@ class VoicePreviewer(
             LiveSetup(
                 model = model(),
                 systemInstruction = "Read the user's text aloud exactly, nothing else.",
-                tools = LiveTools(emptyList(), googleSearch = false),
+                tools = LiveTools(emptyList()),
                 voice = voiceId,
                 transcription = false,
                 contextCompression = false,

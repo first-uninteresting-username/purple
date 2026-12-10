@@ -216,7 +216,6 @@ class AppContainer(private val context: Context) {
                 customInstructions = s.customInstructions,
                 registry = registry,
                 locked = keyguard.isKeyguardLocked,
-                googleGrounding = false, // Off until grounding + functions is verified (PROGRESS.md questions).
                 proactiveVideo = s.proactiveVideoDefault,
             ),
             silenceTimeout = s.silenceTimeoutSec?.seconds,

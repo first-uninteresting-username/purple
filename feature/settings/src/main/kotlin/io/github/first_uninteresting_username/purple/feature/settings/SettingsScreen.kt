@@ -237,10 +237,6 @@ private fun GeneralSection(p: GeneralPrefs, onPrefs: (GeneralPrefs) -> Unit) {
         SwitchRow("Ask before sending, calling, deleting, paying", p.confirmations) { onPrefs(p.copy(confirmations = it)) }
         SwitchRow("On the lock screen, everything needs unlock", p.everythingNeedsUnlock) { onPrefs(p.copy(everythingNeedsUnlock = it)) }
         SwitchRow("Earcons", p.earcons) { onPrefs(p.copy(earcons = it)) }
-        Text(
-            "Google Search grounding: off until it's verified to work together with Purple's tools.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         OutlinedTextField(instructions, { instructions = it }, label = { Text("Custom instructions") }, modifier = Modifier.fillMaxWidth())
         TextButton(onClick = { onPrefs(p.copy(customInstructions = instructions)) }, enabled = instructions != p.customInstructions) { Text("Save instructions") }
         Text("Cost", style = MaterialTheme.typography.titleMedium)

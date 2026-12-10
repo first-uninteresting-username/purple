@@ -89,8 +89,6 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 - N2: "Think harder" from MINIMAL = new session at LOW/MEDIUM seeded with the transcript so far
   (server refuses resuming across the MINIMAL↔thinking boundary); LOW↔MEDIUM↔HIGH = resume with handle.
 - N2: voice previews are generated on demand with a short Live session and cached per voice id.
-- N2: Google grounding + functions assumed combinable (docs say yes) behind a per-model capability
-  flag with a runtime fallback to "grounding disables other tools"; unverified because of quota.
 - N3: state = main phase + overlays (tools by call id, confirmation, reconnecting, media sharing).
   Presence priority: Error > Confirm > Reconnecting > Connecting > UserSpeaking > Speaking > Acting >
   Searching > Thinking > Listening (voices win over background tool activity). Added `Hidden` for
@@ -155,7 +153,7 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 - N14: `ExaWiring` routes Exa source callbacks to sheet source cards (newest first, deduped,
   max 8, domain without `www.`) and Exa usage to the controller; the sheet shows the session's
   Gemini + Exa spend ("$0.004 this conversation", new optional `SheetUiState.cost`). Sources open
-  in a Custom Tab, falling back to ACTION_VIEW. Google grounding stays off (open question).
+  in a Custom Tab, falling back to ACTION_VIEW.
 
 ## Decisions (auto run 1, 2026-12-10)
 - D1a: earcons are synthesized by `tools/earcons/make_earcons.py` (+ `make_earcons.sh`, ffmpeg from
@@ -276,8 +274,7 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 - D15: settings: language hint, thinking default, silence timeout (5/10/20/30/60 s/never),
   confirmations on/off (off = `SessionToolPolicy.skipConfirmations`; the model can still force a
   prompt), lock-screen scope (everything needs unlock = tools wrapped with lockScreenAllowed false),
-  earcons, custom instructions, monthly total + cap, per-tool toggles, Google grounding shown as
-  off (open question). Debug panel: in-memory ring buffer (300) of Live events, tool calls with
+  earcons, custom instructions, monthly total + cap, per-tool toggles. Debug panel: in-memory ring buffer (300) of Live events, tool calls with
   latency, usage tokens, reconnects, errors, costs; never persisted.
 - D16: `.github/workflows/release.yml` on `v*` tags (GMS check, tests, signed `assembleRelease`
   from secrets `PURPLE_KEYSTORE_BASE64`, `PURPLE_KEYSTORE_PASSWORD`, `PURPLE_KEY_ALIAS`,
@@ -335,10 +332,6 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 - Onboarding on a fresh install; settings toggles take effect next session.
 
 ## Questions for the user
-- The Gemini key's project has no Google Search grounding quota (Live closes with 1011 "exceeded
-  your current quota"; REST generateContent with googleSearch → 429), while everything else works.
-  Please check the project's grounding quota/billing, then run
-  `tools/verify/run.sh a_grounding_tools.py` to confirm grounding + function tools in one session.
 - PLAN.md says thinking escalation = "reconnect with resumption handle and new level". The server
   rejects that from MINIMAL to LOW/MEDIUM/HIGH ("Cannot resume session with a different model or
   thinking_level mode"). Built instead: new session seeded with our transcript (context is kept as

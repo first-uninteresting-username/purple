@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.Flow
 /** `generationConfig.thinkingConfig.thinkingLevel`; null in [LiveSetup] = omit (fast default). */
 enum class ThinkingLevel { MINIMAL, LOW, MEDIUM, HIGH }
 
-data class LiveTools(val functions: List<FunctionDeclarationSpec>, val googleSearch: Boolean)
+data class LiveTools(val functions: List<FunctionDeclarationSpec>)
 
 /** Everything a Live connection is opened with (PLAN.md "Session lifecycle details"). */
 data class LiveSetup(
@@ -37,8 +37,6 @@ data class LiveUsage(
     val toolUsePromptTokens: Int,
 )
 
-data class GroundingSource(val uri: String, val title: String?)
-
 sealed interface LiveEvent {
     data object SetupComplete : LiveEvent
     data class InputTranscript(val text: String) : LiveEvent
@@ -55,8 +53,6 @@ sealed interface LiveEvent {
     data class ResumptionHandle(val handle: String) : LiveEvent
     data class Usage(val usage: LiveUsage) : LiveEvent
     data class VoiceActivity(val start: Boolean) : LiveEvent
-    /** Google Search grounding; [searchEntryPointHtml] must be rendered (Search Suggestions). */
-    data class Grounding(val queries: List<String>, val sources: List<GroundingSource>, val searchEntryPointHtml: String?) : LiveEvent
 }
 
 /**

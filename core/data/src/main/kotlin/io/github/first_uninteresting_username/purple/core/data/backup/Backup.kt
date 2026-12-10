@@ -124,7 +124,6 @@ object BackupCodec {
                     c.conversation.endedAt?.let { put("endedAt", it) }
                     c.conversation.title?.let { put("title", it) }
                     put("model", c.conversation.model)
-                    put("usedGoogleGrounding", c.conversation.usedGoogleGrounding)
                     put("turns", buildJsonArray { c.turns.forEach { t -> add(buildJsonObject { put("speaker", t.speaker.name); put("text", t.text); put("at", t.at) }) } })
                     put("sources", buildJsonArray { c.sources.forEach { s -> add(buildJsonObject { put("url", s.url); s.title?.let { put("title", it) }; put("kind", s.kind.name); put("at", s.at) }) } })
                     put("toolCalls", buildJsonArray {
@@ -156,7 +155,7 @@ object BackupCodec {
                 ConversationBackup(
                     conversation = ConversationEntity(
                         startedAt = co.long("startedAt") ?: 0, endedAt = co.long("endedAt"), title = co.str("title"),
-                        model = co.str("model") ?: "", usedGoogleGrounding = co.bool("usedGoogleGrounding") ?: false,
+                        model = co.str("model") ?: "",
                     ),
                     turns = co.arr("turns").map { t ->
                         val to = t.jsonObject
@@ -186,7 +185,6 @@ object BackupCodec {
         s.language?.let { put("language", it) }
         put("thinkingDefault", s.thinkingDefault.name)
         put("silenceTimeoutSec", s.silenceTimeoutSec?.let(::JsonPrimitive) ?: JsonNull)
-        put("googleGrounding", s.googleGrounding)
         put("retention", s.retention.name)
         put("confirmations", s.confirmations)
         put("lockScreenScope", s.lockScreenScope.name)
@@ -206,7 +204,6 @@ object BackupCodec {
             language = o.str("language"),
             thinkingDefault = enumOr(o.str("thinkingDefault"), d.thinkingDefault),
             silenceTimeoutSec = if (o["silenceTimeoutSec"] is JsonNull) null else o.int("silenceTimeoutSec")?.takeIf { it in 5..60 } ?: d.silenceTimeoutSec,
-            googleGrounding = o.bool("googleGrounding") ?: d.googleGrounding,
             retention = enumOr(o.str("retention"), d.retention),
             confirmations = o.bool("confirmations") ?: d.confirmations,
             lockScreenScope = enumOr(o.str("lockScreenScope"), d.lockScreenScope),

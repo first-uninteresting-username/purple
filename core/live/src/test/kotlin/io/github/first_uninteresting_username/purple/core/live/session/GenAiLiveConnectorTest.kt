@@ -40,7 +40,6 @@ class GenAiLiveConnectorTest {
                     ToolBehavior.NonBlocking,
                 ),
             ),
-            googleSearch = true,
         ),
         voice = "achird",
         languageCode = "en-US",
@@ -67,8 +66,8 @@ class GenAiLiveConnectorTest {
         assertThat(speech["languageCode"]!!.jsonPrimitive.content).isEqualTo("en-US")
         assertThat(s["systemInstruction"]!!.jsonObject["parts"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content).isEqualTo("You are Purple.")
         val tools = s["tools"]!!.jsonArray.map { it.jsonObject }
-        assertThat(tools[0].keys).containsExactly("googleSearch")
-        val fn = tools[1]["functionDeclarations"]!!.jsonArray[0].jsonObject
+        assertThat(tools).hasSize(1)
+        val fn = tools[0]["functionDeclarations"]!!.jsonArray[0].jsonObject
         assertThat(fn["name"]!!.jsonPrimitive.content).isEqualTo("quick_search")
         assertThat(fn["behavior"]!!.jsonPrimitive.content).isEqualTo("NON_BLOCKING")
         assertThat(fn["parameters"]!!.jsonObject["type"]!!.jsonPrimitive.content).isEqualTo("OBJECT")
@@ -124,25 +123,23 @@ class GenAiLiveConnectorTest {
         session.close()
     }
 
-    @Test fun `go away, cancellation, interruption and grounding map to events`() = io {
+    @Test fun `go away, cancellation and interruption map to events`() = io {
         val session = connector.connect(setup)
         server.nextClientMessage()
         server.send("""{"serverContent":{"interrupted":true}}""")
         server.send("""{"toolCallCancellation":{"ids":["a","b"]}}""")
         server.send("""{"goAway":{"timeLeft":"50s"}}""")
-        server.send("""{"serverContent":{"groundingMetadata":{"webSearchQueries":["f1 champion"],"groundingChunks":[{"web":{"uri":"https://x.example","title":"X"}}],"searchEntryPoint":{"renderedContent":"<div>chips</div>"}}}}""")
-        val evs = session.events.take(4).toList()
+        val evs = session.events.take(3).toList()
         assertThat(evs[0]).isEqualTo(LiveEvent.Interrupted)
         assertThat(evs[1]).isEqualTo(LiveEvent.ToolCallsCancelled(listOf("a", "b")))
         assertThat((evs[2] as LiveEvent.GoAway).timeLeft?.inWholeSeconds).isEqualTo(50)
-        assertThat(evs[3]).isEqualTo(LiveEvent.Grounding(listOf("f1 champion"), listOf(GroundingSource("https://x.example", "X")), "<div>chips</div>"))
         session.close()
     }
 
     @Test fun `context update and history seed wire format`() = io {
         val session = connector.connect(setup)
         server.nextClientMessage()
-        session.updateContext(systemInstruction = "new", tools = LiveTools(emptyList(), googleSearch = false))
+        session.updateContext(systemInstruction = "new", tools = LiveTools(emptyList()))
         val cu = server.nextClientMessage()["contextUpdate"]!!.jsonObject
         assertThat(cu["systemInstruction"]!!.jsonObject["parts"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content).isEqualTo("new")
         assertThat(cu["tools"]!!.jsonObject.keys).containsExactly("tools")

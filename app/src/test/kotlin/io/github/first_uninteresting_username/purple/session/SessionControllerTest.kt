@@ -58,7 +58,7 @@ class SessionControllerTest {
         input = SetupInput(
             model = "gemini-4-live", voice = null, languageCode = null, thinking = null, memories = emptyList(),
             now = ZonedDateTime.of(2026, 12, 10, 8, 0, 0, 0, ZoneOffset.UTC), locale = Locale.UK, customInstructions = "",
-            registry = registry, locked = locked, googleGrounding = false, proactiveVideo = false,
+            registry = registry, locked = locked, proactiveVideo = false,
         ),
         silenceTimeout = silence?.seconds,
     )

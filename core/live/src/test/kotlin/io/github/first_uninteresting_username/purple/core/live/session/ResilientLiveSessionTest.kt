@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import org.junit.Test
 
 class ResilientLiveSessionTest {
-    private val setup = LiveSetup(model = "gemini-4-live", systemInstruction = "sys", tools = LiveTools(emptyList(), false))
+    private val setup = LiveSetup(model = "gemini-4-live", systemInstruction = "sys", tools = LiveTools(emptyList()))
     private val connector = FakeConnector()
 
     private class Harness(val session: ResilientLiveSession, val signals: MutableList<SessionSignal>, val job: Job)
@@ -186,7 +186,7 @@ class ResilientLiveSessionTest {
 
     @Test fun `context update is sent live, or becomes a reconnect when unsupported`() = runTest {
         val h = start()
-        h.session.updateContext(tools = LiveTools(emptyList(), false))
+        h.session.updateContext(tools = LiveTools(emptyList()))
         assertThat(connector.last.sent).containsExactly("context:false:true")
         h.session.updateContext(systemInstruction = "new", supported = false)
         runCurrent()

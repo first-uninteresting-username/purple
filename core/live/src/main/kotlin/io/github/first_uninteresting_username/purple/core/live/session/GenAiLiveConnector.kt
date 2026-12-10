@@ -11,7 +11,6 @@ import com.google.genai.kotlin.types.ContextWindowCompressionConfig
 import com.google.genai.kotlin.types.FunctionDeclaration
 import com.google.genai.kotlin.types.FunctionResponse
 import com.google.genai.kotlin.types.FunctionResponseScheduling
-import com.google.genai.kotlin.types.GoogleSearch
 import com.google.genai.kotlin.types.HttpOptions
 import com.google.genai.kotlin.types.InteractionStatus
 import com.google.genai.kotlin.types.LiveClientContextUpdate
@@ -126,7 +125,6 @@ internal object GenAiMapping {
     fun content(text: String) = Content(parts = listOf(Part(text = text)))
 
     fun tools(t: LiveTools): List<Tool> = buildList {
-        if (t.googleSearch) add(Tool(googleSearch = GoogleSearch()))
         if (t.functions.isNotEmpty()) {
             add(Tool(functionDeclarations = t.functions.map { f ->
                 FunctionDeclaration(
@@ -177,15 +175,6 @@ internal object GenAiMapping {
             c.modelTurn?.parts.orEmpty().forEach { p ->
                 val d = p.inlineData?.data
                 if (d != null && p.inlineData?.mimeType.orEmpty().startsWith("audio/") && d.isNotEmpty()) add(LiveEvent.Audio(d))
-            }
-            c.groundingMetadata?.let { g ->
-                add(
-                    LiveEvent.Grounding(
-                        queries = g.webSearchQueries.orEmpty(),
-                        sources = g.groundingChunks.orEmpty().mapNotNull { ch -> ch.web?.uri?.let { GroundingSource(it, ch.web?.title) } },
-                        searchEntryPointHtml = g.searchEntryPoint?.renderedContent,
-                    ),
-                )
             }
             if (c.generationComplete == true) add(LiveEvent.GenerationComplete)
             if (c.turnComplete == true) {

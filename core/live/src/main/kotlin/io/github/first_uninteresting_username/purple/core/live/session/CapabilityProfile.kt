@@ -12,9 +12,6 @@ data class CapabilityProfile(
     val responseScheduling: Boolean,
     val contextUpdate: Boolean,
     val proactiveVideo: Boolean,
-    val googleSearch: Boolean,
-    /** Google Search grounding and function tools in one session (unverified, docs/verify.md (a)). */
-    val groundingWithFunctions: Boolean,
     val voicesApi: Boolean,
 ) {
     fun supportsThinking(level: ThinkingLevel?) = level == null || level in thinkingLevels
@@ -33,14 +30,12 @@ data class CapabilityProfile(
             responseScheduling = true,
             contextUpdate = true,
             proactiveVideo = true,
-            googleSearch = true,
-            groundingWithFunctions = true,
             voicesApi = true,
         )
 
         val conservative = CapabilityProfile(
             thinkingLevels = emptySet(), nonBlockingTools = false, responseScheduling = false, contextUpdate = false,
-            proactiveVideo = false, googleSearch = true, groundingWithFunctions = false, voicesApi = false,
+            proactiveVideo = false, voicesApi = false,
         )
 
         private val known = mapOf("gemini-4-live" to Gemini4Live)

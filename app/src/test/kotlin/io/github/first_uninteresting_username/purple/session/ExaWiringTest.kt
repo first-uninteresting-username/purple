@@ -70,7 +70,7 @@ class ExaWiringTest {
                     SetupInput(
                         model = "gemini-4-live", voice = null, languageCode = null, thinking = null, memories = emptyList(),
                         now = ZonedDateTime.of(2026, 12, 10, 8, 0, 0, 0, ZoneOffset.UTC), locale = Locale.UK, customInstructions = "",
-                        registry = ToolRegistry(exa.all), locked = false, googleGrounding = false, proactiveVideo = false,
+                        registry = ToolRegistry(exa.all), locked = false, proactiveVideo = false,
                     ),
                     silenceTimeout = 10.seconds,
                 )

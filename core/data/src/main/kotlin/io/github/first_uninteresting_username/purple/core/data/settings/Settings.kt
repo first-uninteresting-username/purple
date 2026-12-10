@@ -28,7 +28,6 @@ data class Settings(
     val thinkingDefault: ThinkingDefault = ThinkingDefault.MINIMAL,
     /** Seconds of silence before the session ends; null = never. 5–60. */
     val silenceTimeoutSec: Int? = 10,
-    val googleGrounding: Boolean = false,
     val retention: Retention = Retention.Default,
     val confirmations: Boolean = true,
     val lockScreenScope: LockScreenScope = LockScreenScope.LIMITED,
@@ -62,7 +61,6 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val language = stringPreferencesKey("language")
         val thinking = stringPreferencesKey("thinking_default")
         val silence = intPreferencesKey("silence_timeout_sec") // 0 = never
-        val grounding = booleanPreferencesKey("google_grounding")
         val retention = stringPreferencesKey("retention")
         val confirmations = booleanPreferencesKey("confirmations")
         val lockScope = stringPreferencesKey("lock_screen_scope")
@@ -83,7 +81,6 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             language = p[K.language],
             thinkingDefault = p[K.thinking]?.let { v -> ThinkingDefault.entries.firstOrNull { it.name == v } } ?: d.thinkingDefault,
             silenceTimeoutSec = when (val s = p[K.silence]) { null -> d.silenceTimeoutSec; 0 -> null; else -> s.coerceIn(5, 60) },
-            googleGrounding = p[K.grounding] ?: d.googleGrounding,
             retention = p[K.retention]?.let { v -> Retention.entries.firstOrNull { it.name == v } } ?: d.retention,
             confirmations = p[K.confirmations] ?: d.confirmations,
             lockScreenScope = p[K.lockScope]?.let { v -> LockScreenScope.entries.firstOrNull { it.name == v } } ?: d.lockScreenScope,
@@ -103,7 +100,6 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         s.language?.let { p[K.language] = it } ?: p.remove(K.language)
         p[K.thinking] = s.thinkingDefault.name
         p[K.silence] = s.silenceTimeoutSec ?: 0
-        p[K.grounding] = s.googleGrounding
         p[K.retention] = s.retention.name
         p[K.confirmations] = s.confirmations
         p[K.lockScope] = s.lockScreenScope.name
