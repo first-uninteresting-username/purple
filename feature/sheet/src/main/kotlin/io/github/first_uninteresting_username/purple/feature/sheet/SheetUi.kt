@@ -305,6 +305,11 @@ private fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit, icon: ImageVec
     androidx.compose.material3.FilledIconToggleButton(
         checked = checked,
         onCheckedChange = onChange,
-        colors = androidx.compose.material3.IconButtonDefaults.filledIconToggleButtonColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+        colors = androidx.compose.material3.IconButtonDefaults.filledIconToggleButtonColors(
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            checkedContainerColor = MaterialTheme.colorScheme.primary,
+            checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+        ),
     ) { Icon(icon, contentDescription = label) }
 }
