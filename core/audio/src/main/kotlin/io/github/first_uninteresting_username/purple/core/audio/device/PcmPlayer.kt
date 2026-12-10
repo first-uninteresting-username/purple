@@ -24,12 +24,31 @@ class PcmPlayer(private val buffer: PcmJitterBuffer = PcmJitterBuffer(SAMPLE_RAT
     private var worker: Thread? = null
     @Volatile private var running = false
     @Volatile var paused = false
+    @Volatile private var attributes = ATTRIBUTES
+
+    /**
+     * Plays on `USAGE_VOICE_COMMUNICATION` (follows the selected communication device, e.g. a BT
+     * headset) instead of `USAGE_ASSISTANT`. Rebuilds the track; queued audio is kept.
+     */
+    fun setVoiceCommunication(on: Boolean) {
+        val want = if (on) VOICE_ATTRIBUTES else ATTRIBUTES
+        if (want == attributes) return
+        attributes = want
+        if (!running) return
+        running = false
+        worker?.join(500)
+        synchronized(trackLock) {
+            track?.let { runCatching { it.stop() }; it.release() }
+            track = null
+        }
+        start()
+    }
 
     fun start() {
         if (running) return
         val minBuffer = AudioTrack.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val t = AudioTrack.Builder()
-            .setAudioAttributes(ATTRIBUTES)
+            .setAudioAttributes(attributes)
             .setAudioFormat(
                 AudioFormat.Builder()
                     .setSampleRate(SAMPLE_RATE)
@@ -105,6 +124,10 @@ class PcmPlayer(private val buffer: PcmJitterBuffer = PcmJitterBuffer(SAMPLE_RAT
 
         val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANT)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        val VOICE_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
     }

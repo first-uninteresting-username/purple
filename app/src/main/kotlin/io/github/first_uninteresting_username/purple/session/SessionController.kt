@@ -203,6 +203,7 @@ class SessionController(
                 launch { micLoop(session) }
                 launch { silenceWatch(cfg.silenceTimeout) }
                 launch { audio.focus.collect { if (it.endSession) end() } }
+                launch { audio.routeNotices.collect { n -> extras.update { it.copy(notice = n) } } }
                 launch { closeWhenEnding(session) }
                 session.signals.collect { onSignal(it, session, dispatcher, cfg) }
                 coroutineContext.cancelChildren()
