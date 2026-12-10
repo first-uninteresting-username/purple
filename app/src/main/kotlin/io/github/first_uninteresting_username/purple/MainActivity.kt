@@ -37,7 +37,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import io.github.first_uninteresting_username.purple.feature.history.HistoryScreen
 import io.github.first_uninteresting_username.purple.feature.settings.SettingsScreen
+import io.github.first_uninteresting_username.purple.history.HistoryHolder
 import io.github.first_uninteresting_username.purple.assistant.SessionOverlay
 import io.github.first_uninteresting_username.purple.assistant.openUrl
 import io.github.first_uninteresting_username.purple.ui.PurpleTheme
@@ -56,7 +58,14 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     var talking by remember { mutableStateOf(false) }
                     var showSettings by rememberSaveable { mutableStateOf(false) }
-                    if (showSettings) {
+                    var showHistory by rememberSaveable { mutableStateOf(false) }
+                    if (showHistory) {
+                        val history = remember { HistoryHolder(lifecycleScope, container.database.conversations(), container.costTracker) }
+                        val state by history.state.collectAsStateWithLifecycle()
+                        val actions = remember { history.actions(onBack = { showHistory = false }, onOpenSource = { openUrl(this, it) }) }
+                        BackHandler(enabled = state.selected == null) { showHistory = false }
+                        HistoryScreen(state, actions, Modifier.safeDrawingPadding())
+                    } else if (showSettings) {
                         val settings = remember { container.newSettingsHolder(lifecycleScope).also { it.refreshCatalog(); it.checkExaKey(); it.refreshT3() } }
                         val state by settings.state.collectAsStateWithLifecycle()
                         BackHandler { showSettings = false }
@@ -65,6 +74,7 @@ class MainActivity : ComponentActivity() {
                         HomeScreen(
                             onTalk = { container.host.controller.start(); talking = true },
                             onSettings = { showSettings = true },
+                            onHistory = { showHistory = true },
                         )
                     }
                     if (talking) {
@@ -76,7 +86,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun HomeScreen(onTalk: () -> Unit, onSettings: () -> Unit) {
+    private fun HomeScreen(onTalk: () -> Unit, onSettings: () -> Unit, onHistory: () -> Unit) {
         // Re-read permission / role state whenever the screen comes back.
         var refresh by remember { mutableIntStateOf(0) }
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
@@ -107,6 +117,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Button(onClick = onTalk, enabled = micGranted) { Text("Talk") }
+                FilledTonalButton(onClick = onHistory) { Text("History") }
                 FilledTonalButton(onClick = onSettings) { Text("Settings: keys, model, voice") }
             }
         }
