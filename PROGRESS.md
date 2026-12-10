@@ -1,60 +1,78 @@
-STATUS: ALL_DONE
-
-# Overnight progress
+# Progress
 
 Handoff file for sequential agent runs (see PLAN.md for the spec). Newest notes at the bottom of
-each section.
+each section. Branch `auto/2026-12-10` continues from `night/2026-12-10` (draft PR #1, all of N1–N14
+done; see the decisions below).
 
 ## Tasks (in order)
-- [x] N1 Scaffold: Gradle Kotlin DSL + version catalog, modules from PLAN.md "Architecture"
-      (`:app`, `:core:live`, `:core:audio`, `:core:vision`, `:core:tools`, `:core:data`,
-      `:feature:sheet`, `:feature:history`, `:feature:settings`, `:feature:onboarding`,
-      `:a11yservice`), applicationId/namespace `io.github.first_uninteresting_username.purple`,
-      minSdk 34, Compose + Material3 1.5.0, GitHub Actions CI (build, unit tests, lint) with a step
-      that fails if any `com.google.android.gms` / `com.google.firebase` artifact is in any
-      dependency graph. Short README pointing to PLAN.md.
-- [x] N2 VERIFY via the real APIs (scripts under `tools/verify/`, results in `docs/verify.md`,
-      keys from ~/purple-night/keys, never printed):
-      (a) can `gemini-4-live` combine Google Search grounding with function tools in one session;
-      (b) can `thinking_level` change mid-session (send_context_update or otherwise) or does it
-      need a reconnect with a resumption handle;
-      (c) does `GET /v1beta/voices` return preview/sample audio;
-      (d) does `googleapis/kotlin-genai` Live connect/stream/tool-call work on the JVM (with
-      `gemini-4-live`), and what it lacks vs the raw protocol;
-      (e) Exa: `lite` search latency, `/contents`, Agent `effort: minimal` latency and returned
-      cost fields.
-- [x] N3 `:core:live` session state machine (PLAN.md "Session state machine") + exhaustive unit tests.
-- [x] N4 `:core:tools`: registry (schema, BLOCKING/NON_BLOCKING, side-effect class, lock-screen
-      allowed, enabled), dispatcher, confirmation gate (per-session override, model-requested
-      confirm), lock-state tool filtering + tests.
-- [x] N5 Exa client + tools quick_search / search / read_url / research (Agent minimal), with
-      MockWebServer tests and per-call cost accounting.
-- [x] N6 `:core:data`: Room schema (conversations, turns, sources, tool calls, usage/cost,
-      memories), DataStore settings, Keystore-backed key store, retention cleanup, cost tracker
-      (Gemini usageMetadata × price table, Exa per call) + tests.
-- [x] N7 `:core:live` LiveSession interface + kotlin-genai implementation (or raw WebSocket if N2
-      says so), setup builder, capability profiles, resumption/GoAway handling, tested against a
-      fake Live WebSocket server.
-- [x] N8 `:feature:sheet` UI: presence shape composable (MaterialShapes + Morph, Soft & calm
-      mapping, expressive springs, subtle amplitude reaction, reduced-motion cross-fade), captions,
-      source cards, FloatingToolbar, confirm chip; Roborazzi screenshot tests per state.
-- [x] N9 `:core:audio`: AudioRecord 16 kHz mono PCM (`VOICE_COMMUNICATION`, AEC/NS/AGC when
-      available), AudioTrack 24 kHz output with a flushable jitter buffer (flush on interrupt),
-      amplitude flow for the shape, audio focus (duck others, stop on calls). Pure logic (buffer,
-      amplitude smoothing, focus decisions) test-first on the JVM; platform glue thin.
-- [x] N10 `:app` session controller: maps `SessionSignal` → `SessionEvent`, runs `ToolDispatcher`
-      on tool calls, feeds `CostTracker`, builds `SheetUiState`, silence timeout (PLAN.md "Overlay &
-      session"), lock-state tool filtering via `send_context_update`. DI wiring (pick one, note it).
-      Unit tests with a fake `LiveSession`.
-- [x] N11 Assistant shell: VoiceInteractionService + VoiceInteractionSessionService (ROLE_ASSISTANT),
-      the sheet hosted in the session window, foreground service (microphone type) with ongoing
-      notification (mute / end), mic permission request. Launcher activity opens a minimal screen.
-- [x] N12 Minimal key + model settings screen (Gemini key, Exa key, Live model, voice) backed by
-      `:core:data`, enough to test on the phone. Full onboarding comes later.
-- [x] N13 CI uploads a debug APK artifact on every PR push (debug-signed, installable with
-      `adb install`). Add a "How to try it on the phone" section to the PR description and README.
-- [x] N14 Wire Exa tools + source cards + cost display end to end through the controller
-      (milestone 3 minus Google grounding, which waits on the user's quota answer).
+Each task: break it into small commits, CI green, tick it. Shared rules are in the run brief.
+
+- [ ] D1 M1–3 polish: (a) earcons: synthesized short OGGs per PLAN.md, played by the existing
+      earcon effects (replace the haptic-click stand-in; keep haptics where the plan wants them);
+      (b) voice previews in the settings voice picker (short Live session per voice, cached per
+      voice id, docs/verify.md (c)); (c) Exa key validation in settings (cheapest real call, clear
+      error states); (d) presence shape fidelity: Thinking's wavy edge, Reconnecting's wavy
+      outline as PLAN.md describes (re-record :feature:sheet baselines via the CI workflow);
+      (e) commit the Room schema JSON exported by CI into `core/data/schemas/` and make CI fail
+      when the schema changes without the JSON.
+- [ ] D2 T3 Code native connection (PLAN.md "T3 Code"). First research and VERIFY, then build:
+      (a) find out how T3 Code clients talk to the server: this machine runs `t3 serve --host
+      127.0.0.1 --port 3773 --base-dir ~/.t3 ~/Agents` (NixOS-config `modules/t3code`), reachable
+      from the phone through a Cloudflare tunnel (`modules/t3code-tunnel`); `t3 pair` mints
+      pairing tokens; the web/mobile client at app.t3.codes uses the same server. Read the
+      installed package (`readlink -f $(which t3)`, version 0.1.10) and its upstream source.
+      Document protocol, auth/pairing, thread/project/run/message model and push events in
+      `docs/t3code.md`. Verify with a script in `tools/verify/` against the local server, using
+      only a throwaway scratch project/thread you remove afterwards; never print, commit or log
+      pairing tokens, and revoke any token you mint (`t3 auth`). (b) new pure-JVM module
+      `:core:t3`: client (connect, auth, reconnect with backoff, typed requests and push events),
+      tested against a fake server built from recorded traffic. (c) pairing in settings: paste or
+      scan a pairing link, credential in the Keystore-backed key store, connection status.
+      (d) voice tools in `:core:tools`: list projects and threads with status, read a thread's
+      latest reply (short spoken summary + full text in a sheet card), send a message to a thread,
+      start a thread in a project; sending/starting are side-effect tools through the
+      confirmation gate and need an unlocked phone. (e) while a session is open, say when a
+      thread the user asked about finishes or needs an answer.
+- [ ] D3 Audio routing & entry points (PLAN.md "Audio & lifecycle", "System integration",
+      "Privacy, persona, entry points, layouts"): Bluetooth (SCO / LE audio) and wired headset
+      routing via AudioManager communication-device APIs, fallback order, route changes
+      mid-session; headset/media button to start, interrupt, end; Quick Settings tile; any other
+      v1 entry points in the plan. Routing decisions test-first on the JVM.
+- [ ] D4 M4 history: write conversation, turn, source and tool-call rows from the session
+      controller; attach usage/cost rows to their conversation; retention settings wired to the
+      existing cleanup.
+- [ ] D5 M4 history screen in `:feature:history` (adaptive list/detail, captions, sources, cost),
+      reachable from the launcher screen; resume/reference past conversations if the plan says so.
+- [ ] D6 M4 memory tools (save/recall/forget on the existing memories table, confirmation and
+      lock-screen rules) and export/import (format per PLAN.md).
+- [ ] D7 M5 camera in `:core:vision`: CameraX preview in the sheet, front/back switch, frames to
+      Live at the planned rate/resolution, toolbar Camera button, media-sharing overlay, video cost.
+- [ ] D8 M5 screen: one-shot screen (assist data/screenshot from the session where possible),
+      continuous screen sharing via MediaProjection (foreground service type, stop control),
+      toolbar Share screen button, Proactive Video toggle.
+- [ ] D9 M6 device actions part 1: timers, alarms, reminders; open apps, links, maps.
+- [ ] D10 M6 device actions part 2: calls, SMS, share; media control and the device settings the
+      plan lists. Runtime permissions requested only when a tool first needs them.
+- [ ] D11 M7 accessibility agent part 1 in `:a11yservice`: AccessibilityService, compact node-tree
+      serialization for the model, actions (tap, type, scroll, back/home, open app) as tools.
+- [ ] D12 M7 part 2: every side-effecting step through the confirmation gate, a global stop that
+      always works (notification + sheet), Acting presence drift toward the target, enable/explain
+      screen in settings.
+- [ ] D13 M8 MCP client: Streamable HTTP client (check the current spec and whether an official
+      Kotlin SDK fits; note the choice), server config in settings (URL, auth header in the key
+      store), per-server tool allowlists, dynamic tool registration with side-effect/confirmation
+      defaults, context update when the tool set changes. Tests against a fake MCP server.
+- [ ] D14 M9 onboarding in `:feature:onboarding` (keys, permissions, default assistant via
+      Settings.ACTION_VOICE_INPUT_SETTINGS, cost caps), reusing the existing settings pieces.
+- [ ] D15 M9 settings polish per PLAN.md and a debug panel (Live events, tool calls, reconnects,
+      costs).
+- [ ] D16 M9 release CI: signed tag builds (signing from GitHub secrets, never committed), GMS-free
+      check kept, release notes. Document the secrets the user must add in README.
+
+## Done earlier (night 2026-12-10, PR #1)
+N1 scaffold · N2 API verification · N3 session state machine · N4 tools registry/dispatcher/gate ·
+N5 Exa client + tools · N6 data layer · N7 LiveSession (kotlin-genai) · N8 sheet UI · N9 audio ·
+N10 session controller · N11 assistant shell · N12 settings · N13 debug APK in CI · N14 Exa end to end.
 
 ## Decisions made overnight
 - N1: compileSdk 37 minor 1 (`compileSdk { version = release(37) { minorApiLevel = 1 } }`): Compose
