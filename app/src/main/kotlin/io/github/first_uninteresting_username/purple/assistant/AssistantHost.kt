@@ -225,7 +225,7 @@ class AssistantHost(private val context: Context, private val container: AppCont
 
     /** Restore when no agent step ran for a moment, or a confirmation needs the sheet. */
     private suspend fun watchActing() {
-        controller.state.map { s -> s.confirmation != null to s.tools.values.any { it == ToolActivity.Acting } }
+        controller.state.map { s -> (s.confirmation != null) to s.tools.values.any { it == ToolActivity.Acting } }
             .distinctUntilChanged()
             .collectLatest { (confirming, acting) ->
                 if (!collapsed) return@collectLatest
