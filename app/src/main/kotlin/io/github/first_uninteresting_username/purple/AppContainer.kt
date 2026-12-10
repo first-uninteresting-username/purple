@@ -37,7 +37,9 @@ import io.github.first_uninteresting_username.purple.core.t3.T3HttpClient
 import io.github.first_uninteresting_username.purple.session.T3Wiring
 import io.github.first_uninteresting_username.purple.core.tools.exa.ExaClient
 import java.io.File
+import io.github.first_uninteresting_username.purple.core.data.backup.BackupService
 import io.github.first_uninteresting_username.purple.core.data.db.MemoryEntity
+import kotlinx.coroutines.flow.map
 import io.github.first_uninteresting_username.purple.core.data.db.RoomHistoryStore
 import io.github.first_uninteresting_username.purple.core.tools.memory.Memory
 import io.github.first_uninteresting_username.purple.core.tools.memory.MemoryAccess
@@ -167,6 +169,10 @@ class AppContainer(private val context: Context) {
         t3 = t3Http,
         onRetentionChanged = ::cleanHistory,
         deleteAllHistory = ::deleteAllHistory,
+        memories = database.memories().observeAll().map { list -> list.map { it.id to it.text } },
+        deleteMemory = { id -> database.memories().delete(id) },
+        backup = BackupService(database.conversations(), database.memories(), settings),
+        files = context.contentResolver,
     )
 
     val t3Http = T3HttpClient(http)

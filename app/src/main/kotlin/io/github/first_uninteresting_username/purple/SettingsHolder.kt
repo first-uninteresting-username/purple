@@ -22,7 +22,17 @@ import io.github.first_uninteresting_username.purple.core.t3.T3HttpClient
 import io.github.first_uninteresting_username.purple.core.tools.exa.ExaKeyStatus
 import io.github.first_uninteresting_username.purple.feature.settings.T3Pairing
 import io.github.first_uninteresting_username.purple.feature.settings.VoicePreview
+import android.content.ContentResolver
+import android.net.Uri
+import io.github.first_uninteresting_username.purple.core.data.backup.BackupCodec
+import io.github.first_uninteresting_username.purple.core.data.backup.BackupException
+import io.github.first_uninteresting_username.purple.core.data.backup.BackupService
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,15 +66,59 @@ class SettingsHolder(
     private val t3: T3HttpClient,
     private val onRetentionChanged: () -> Unit = {},
     private val deleteAllHistory: () -> Unit = {},
+    private val memories: Flow<List<Pair<Long, String>>> = emptyFlow(),
+    private val deleteMemory: suspend (Long) -> Unit = {},
+    private val backup: BackupService? = null,
+    private val files: ContentResolver? = null,
 ) {
+    /** Set by the screen: opens the system file picker for export / import. */
+    var pickExportFile: (passphrase: String) -> Unit = {}
+    var pickImportFile: (passphrase: String) -> Unit = {}
+
+    /** Writes an encrypted backup to [uri] (from the create-document picker). */
+    fun exportTo(uri: Uri, passphrase: String) {
+        val service = backup ?: return
+        val resolver = files ?: return
+        scope.launch {
+            local.update { it.copy(backupStatus = "Exporting…") }
+            val status = runCatching {
+                val data = service.collect()
+                val bytes = withContext(Dispatchers.Default) { BackupCodec.encrypt(data, passphrase.toCharArray()) }
+                withContext(Dispatchers.IO) { resolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) } }
+                "Exported ${data.conversations.size} conversations and ${data.memories.size} memories."
+            }.getOrElse { "Export failed: ${it.message}" }
+            local.update { it.copy(backupStatus = status) }
+        }
+    }
+
+    /** Restores an encrypted backup from [uri] (from the open-document picker). */
+    fun importFrom(uri: Uri, passphrase: String) {
+        val service = backup ?: return
+        val resolver = files ?: return
+        scope.launch {
+            local.update { it.copy(backupStatus = "Importing…") }
+            val status = try {
+                val bytes = withContext(Dispatchers.IO) { resolver.openInputStream(uri)!!.use { it.readBytes() } }
+                val data = withContext(Dispatchers.Default) { BackupCodec.decrypt(bytes, passphrase.toCharArray()) }
+                val added = service.restore(data)
+                "Imported: settings, memories, $added new conversations."
+            } catch (e: BackupException) {
+                e.message
+            } catch (e: Exception) {
+                "Import failed: ${e.message}"
+            }
+            local.update { it.copy(backupStatus = status) }
+        }
+    }
+
     private var previewJob: Job? = null
 
     private val local = MutableStateFlow(SettingsUiState())
 
     val state: StateFlow<SettingsUiState> = combine(
-        local, settings.settings, keys.isSet(ApiKeyKind.GEMINI), keys.isSet(ApiKeyKind.EXA),
-    ) { l, s, gemini, exa ->
-        l.copy(geminiKeySet = gemini, exaKeySet = exa, model = s.liveModel, voice = s.voice, retention = s.retention.name)
+        local, settings.settings, keys.isSet(ApiKeyKind.GEMINI), keys.isSet(ApiKeyKind.EXA), memories.onStart { emit(emptyList()) },
+    ) { l, s, gemini, exa, mem ->
+        l.copy(geminiKeySet = gemini, exaKeySet = exa, model = s.liveModel, voice = s.voice, retention = s.retention.name, memories = mem)
     }.stateIn(scope, SharingStarted.Eagerly, SettingsUiState())
 
     val actions = SettingsActions(
@@ -84,6 +138,9 @@ class SettingsHolder(
             }
         },
         onDeleteAllHistory = deleteAllHistory,
+        onDeleteMemory = { id -> scope.launch { deleteMemory(id) } },
+        onExport = { pass -> pickExportFile(pass) },
+        onImport = { pass -> pickImportFile(pass) },
         onUnpairT3 = { scope.launch { keys.clear(ApiKeyKind.T3_CREDENTIAL); local.update { it.copy(t3 = T3Pairing.NotPaired) } } },
     )
 

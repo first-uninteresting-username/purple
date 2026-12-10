@@ -67,6 +67,15 @@ class MainActivity : ComponentActivity() {
                         HistoryScreen(state, actions, Modifier.safeDrawingPadding())
                     } else if (showSettings) {
                         val settings = remember { container.newSettingsHolder(lifecycleScope).also { it.refreshCatalog(); it.checkExaKey(); it.refreshT3() } }
+                        var backupPass by remember { mutableStateOf("") }
+                        val exportFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+                            uri?.let { settings.exportTo(it, backupPass) }
+                        }
+                        val importFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                            uri?.let { settings.importFrom(it, backupPass) }
+                        }
+                        settings.pickExportFile = { pass -> backupPass = pass; exportFile.launch("purple-backup-${java.time.LocalDate.now()}.purple") }
+                        settings.pickImportFile = { pass -> backupPass = pass; importFile.launch(arrayOf("*/*")) }
                         val state by settings.state.collectAsStateWithLifecycle()
                         BackHandler { showSettings = false }
                         SettingsScreen(state, settings.actions.copy(onBack = { showSettings = false }), Modifier.safeDrawingPadding())

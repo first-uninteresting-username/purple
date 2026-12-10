@@ -64,6 +64,10 @@ data class SettingsUiState(
     val t3: T3Pairing = T3Pairing.NotPaired,
     /** History retention choice id (see [RETENTION_CHOICES]). */
     val retention: String = "Days90",
+    /** Remembered facts (id, text). */
+    val memories: List<Pair<Long, String>> = emptyList(),
+    /** Last export/import result ("Exported 12 conversations"). */
+    val backupStatus: String? = null,
 )
 
 /** History retention choices (PLAN.md: 90 days by default; 7 days – forever). */
@@ -99,6 +103,10 @@ data class SettingsActions(
     val onUnpairT3: () -> Unit = {},
     val onRetention: (String) -> Unit = {},
     val onDeleteAllHistory: () -> Unit = {},
+    val onDeleteMemory: (Long) -> Unit = {},
+    /** Pick a file and write an encrypted backup with this passphrase. */
+    val onExport: (String) -> Unit = {},
+    val onImport: (String) -> Unit = {},
     val onBack: () -> Unit = {},
 )
 
@@ -136,6 +144,55 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
         VoiceSection(state.voice, state.voices, state.voicesLoading, state.preview, actions.onVoice, actions.onPreviewVoice)
         HorizontalDivider()
         HistorySection(state.retention, actions.onRetention, actions.onDeleteAllHistory)
+        HorizontalDivider()
+        MemorySection(state.memories, actions.onDeleteMemory)
+        HorizontalDivider()
+        BackupSection(state.backupStatus, actions.onExport, actions.onImport)
+    }
+}
+
+@Composable
+private fun MemorySection(memories: List<Pair<Long, String>>, onDelete: (Long) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Memory", style = MaterialTheme.typography.titleMedium)
+        if (memories.isEmpty()) {
+            Text("Nothing yet. Say “remember that …” in a conversation.", style = MaterialTheme.typography.bodyMedium)
+        }
+        memories.forEach { (id, text) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                TextButton(onClick = { onDelete(id) }, modifier = Modifier.semantics { contentDescription = "Forget $text" }) { Text("Forget") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupSection(status: String?, onExport: (String) -> Unit, onImport: (String) -> Unit) {
+    var passphrase by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Backup", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "An encrypted file with settings, memory and history. API keys and pairings are never included.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            value = passphrase,
+            onValueChange = { passphrase = it },
+            label = { Text("Backup passphrase") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onExport(passphrase) }, enabled = passphrase.length >= 8) { Text("Export…") }
+            TextButton(onClick = { onImport(passphrase) }, enabled = passphrase.isNotEmpty()) { Text("Import…") }
+        }
+        if (passphrase.isNotEmpty() && passphrase.length < 8) {
+            Text("Use at least 8 characters to export.", style = MaterialTheme.typography.bodySmall)
+        }
+        status?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
     }
 }
 

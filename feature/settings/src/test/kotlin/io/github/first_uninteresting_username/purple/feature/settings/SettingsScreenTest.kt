@@ -33,6 +33,9 @@ class SettingsScreenTest {
         onUnpairT3 = { events += "unpair" },
         onRetention = { events += "retention:$it" },
         onDeleteAllHistory = { events += "deleteAll" },
+        onDeleteMemory = { events += "forget:$it" },
+        onExport = { events += "export:$it" },
+        onImport = { events += "import:$it" },
     )
 
     private fun show(state: SettingsUiState) = compose.setContent {
@@ -116,5 +119,24 @@ class SettingsScreenTest {
         assertThat(events).containsExactly("retention:Days30")
         compose.onNodeWithText("Delete all").performScrollTo().performClick()
         assertThat(events).containsExactly("retention:Days30", "deleteAll").inOrder()
+    }
+
+    @Config(qualifiers = "w411dp-h2400dp")
+    @Test fun `memories can be forgotten`() {
+        show(SettingsUiState(memories = listOf(4L to "Prefers metric units")))
+        compose.onNodeWithContentDescription("Forget Prefers metric units").performScrollTo().performClick()
+        assertThat(events).containsExactly("forget:4")
+    }
+
+    @Config(qualifiers = "w411dp-h2400dp")
+    @Test fun `export needs an 8 character passphrase`() {
+        show(SettingsUiState(backupStatus = "Exported 3 conversations"))
+        compose.onNodeWithText("Backup passphrase").performScrollTo().performTextInput("short")
+        compose.onNodeWithText("Export…").performScrollTo().performClick()
+        assertThat(events).isEmpty()
+        compose.onNodeWithText("Backup passphrase").performTextInput("-but-longer")
+        compose.onNodeWithText("Export…").performClick()
+        assertThat(events).containsExactly("export:short-but-longer")
+        compose.onNodeWithText("Exported 3 conversations").assertExists()
     }
 }
