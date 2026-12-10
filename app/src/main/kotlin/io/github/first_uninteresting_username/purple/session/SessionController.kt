@@ -105,6 +105,8 @@ class SessionController(
         val notice: String? = null,
         val errorDetail: String? = null,
         val muted: Boolean = false,
+        /** Text mode: no mic, model audio not played, replies read from the transcription. */
+        val textMode: Boolean = false,
         val thinkingHarder: Boolean = false,
         /** Level in effect, for the toggle's label; [thinkingAvailable] = it can go higher. */
         val thinkingLabel: String = ThinkingToggle.label(null),
@@ -233,6 +235,54 @@ class SessionController(
 
     fun setMuted(muted: Boolean) = extras.update { it.copy(muted = muted) }
 
+    /**
+     * Text mode on/off (PLAN.md "Modes"): the same Live session, but the mic stops, the speaker
+     * (and audio focus) is released and the model is told its replies are read. Live native-audio
+     * models only answer in audio, so the reply is its output transcription.
+     */
+    fun setTextMode(on: Boolean) {
+        if (extras.value.textMode == on) return
+        extras.update { it.copy(textMode = on) }
+        if (on) audio.flush()
+        syncAudio()
+        val session = live ?: return
+        val cfg = current ?: return
+        val input = cfg.input.copy(textMode = on, locked = locked)
+        current = cfg.copy(input = input)
+        val profile = CapabilityProfile.forModel(input.model)
+        scope.launch { session.updateContext(SetupBuilder.systemInstruction(input), null, supported = profile.contextUpdate) }
+    }
+
+    /** A message typed in text mode: shown as the user's line and sent to the model. */
+    fun sendTyped(text: String) {
+        val message = text.trim()
+        if (message.isEmpty()) return
+        val session = live ?: return
+        if (!state.value.phase.isLive) return
+        dispatch(SessionEvent.UserActivityStart)
+        caption(Speaker.User, message)
+        captions.endTurn()
+        dispatch(SessionEvent.UserActivityEnd)
+        scope.launch { runCatching { session.sendText(message) } }
+    }
+
+    private val audioLock = Any()
+    /** A session is running (its audio may be on); guarded by [audioLock]. */
+    private var audioWanted = false
+    private var audioOn = false
+
+    /** Speaker + audio focus run while a session runs, except in text mode. */
+    private fun syncAudio() = synchronized(audioLock) {
+        val want = audioWanted && !extras.value.textMode
+        if (want && !audioOn) {
+            audio.start()
+            audioOn = true
+        } else if (!want && audioOn) {
+            audio.stop()
+            audioOn = false
+        }
+    }
+
     fun resolveConfirmation(decision: ConfirmationDecision) {
         val id = state.value.confirmation?.callId ?: return
         confirmations.remove(id)?.complete(decision)
@@ -310,7 +360,7 @@ class SessionController(
     }
 
     private suspend fun runSession() {
-        val cfg = try {
+        val loaded = try {
             config()
         } catch (e: CancellationException) {
             throw e
@@ -319,6 +369,7 @@ class SessionController(
         } catch (e: Exception) {
             fail(ErrorReason.Unknown, e.message); return
         }
+        val cfg = loaded.copy(input = loaded.input.copy(textMode = extras.value.textMode))
         current = cfg
         val profile = CapabilityProfile.forModel(cfg.input.model)
         extras.update {
@@ -344,7 +395,8 @@ class SessionController(
                     policy = SessionToolPolicy(skipConfirmations = !cfg.confirmations),
                 )
                 this@SessionController.dispatcher = dispatcher
-                audio.start()
+                audioWanted = true
+                syncAudio()
                 session.start()
                 launch { micLoop(session) }
                 launch { silenceWatch(cfg.silenceTimeout) }
@@ -365,7 +417,8 @@ class SessionController(
             confirmations.values.forEach { it.complete(ConfirmationDecision.Denied) }
             confirmations.clear()
             live = null
-            audio.stop()
+            audioWanted = false
+            syncAudio()
         }
     }
 
@@ -373,17 +426,21 @@ class SessionController(
         val preRoll = ArrayDeque<ByteArray>()
         var preRollBytes = 0
         try {
-            audio.microphone().collect { chunk ->
-                if (extras.value.muted) return@collect
-                if (!connectedOnce) {
-                    preRoll.addLast(chunk)
-                    preRollBytes += chunk.size
-                    while (preRollBytes > PRE_ROLL_BYTES) preRollBytes -= preRoll.removeFirst().size
-                    return@collect
+            // Recording runs only while collected: text mode turns the mic off, not just silent.
+            extras.map { it.textMode }.distinctUntilChanged().collectLatest { textMode ->
+                if (textMode) return@collectLatest
+                audio.microphone().collect { chunk ->
+                    if (extras.value.muted) return@collect
+                    if (!connectedOnce) {
+                        preRoll.addLast(chunk)
+                        preRollBytes += chunk.size
+                        while (preRollBytes > PRE_ROLL_BYTES) preRollBytes -= preRoll.removeFirst().size
+                        return@collect
+                    }
+                    while (preRoll.isNotEmpty()) session.sendAudio(preRoll.removeFirst())
+                    preRollBytes = 0
+                    session.sendAudio(chunk)
                 }
-                while (preRoll.isNotEmpty()) session.sendAudio(preRoll.removeFirst())
-                preRollBytes = 0
-                session.sendAudio(chunk)
             }
         } catch (e: SecurityException) {
             fail(ErrorReason.Unknown, SessionMessages.NO_MIC)
@@ -392,12 +449,14 @@ class SessionController(
 
     private suspend fun silenceWatch(timeout: Duration?) {
         if (timeout == null) return
-        machine.state.map { it.silenceTimerRunning }.distinctUntilChanged().collectLatest { running ->
-            if (running) {
-                delay(timeout)
-                dispatch(SessionEvent.EndRequested(EndCause.SilenceTimeout))
+        // Typing takes longer than talking: text mode never ends on silence.
+        combine(machine.state.map { it.silenceTimerRunning }, extras.map { it.textMode }) { running, textMode -> running && !textMode }
+            .distinctUntilChanged().collectLatest { running ->
+                if (running) {
+                    delay(timeout)
+                    dispatch(SessionEvent.EndRequested(EndCause.SilenceTimeout))
+                }
             }
-        }
     }
 
     private suspend fun closeWhenEnding(session: ResilientLiveSession) {
@@ -449,7 +508,7 @@ class SessionController(
             is LiveEvent.Audio -> {
                 dispatch(SessionEvent.ModelOutput)
                 val s = state.value
-                if (!s.dropModelOutput && s.phase.isLive) audio.play(e.pcm)
+                if (!s.dropModelOutput && s.phase.isLive && !extras.value.textMode) audio.play(e.pcm)
             }
             LiveEvent.Interrupted -> dispatch(SessionEvent.ServerInterrupted)
             LiveEvent.GenerationComplete -> audio.endOfTurn()
@@ -605,6 +664,7 @@ class SessionController(
         sources = x.sources,
         confirmation = s.confirmation?.summary,
         muted = x.muted,
+        textMode = x.textMode,
         thinkingHarder = x.thinkingHarder,
         thinkingLabel = x.thinkingLabel,
         thinkingAvailable = x.thinkingAvailable,

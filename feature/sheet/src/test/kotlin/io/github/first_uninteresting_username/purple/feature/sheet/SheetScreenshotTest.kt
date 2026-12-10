@@ -67,10 +67,13 @@ class SheetScreenshotTest {
         else -> SheetUiState(p, captions)
     }
 
-    private fun capture(name: String, p: Presence, darkTheme: Boolean = false, reducedMotion: Boolean = false, amplitude: Float = 0f) {
+    private fun capture(
+        name: String, p: Presence, darkTheme: Boolean = false, reducedMotion: Boolean = false, amplitude: Float = 0f,
+        state: SheetUiState = stateFor(p),
+    ) {
         compose.setContent {
             MaterialTheme(colorScheme = if (darkTheme) dark else light) {
-                Box { AssistantSheet(stateFor(p), SheetActions(), amplitude = { amplitude }, reducedMotion = reducedMotion) }
+                Box { AssistantSheet(state, SheetActions(), amplitude = { amplitude }, reducedMotion = reducedMotion) }
             }
         }
         compose.waitForIdle()
@@ -88,5 +91,9 @@ class SheetScreenshotTest {
     @Test fun reconnecting() = capture("sheet_reconnecting", Presence.Reconnecting)
     @Test fun error() = capture("sheet_error", Presence.Error)
     @Test fun listeningDark() = capture("sheet_listening_dark", Presence.Listening, darkTheme = true)
+    @Test fun textMode() = capture(
+        "sheet_text_mode", Presence.Listening,
+        state = SheetUiState(Presence.Listening, captions + CaptionLine(3, Speaker.User, "And on Saturday?"), textMode = true),
+    )
     @Test fun speakingReducedMotion() = capture("sheet_speaking_reduced_motion", Presence.Speaking, reducedMotion = true)
 }

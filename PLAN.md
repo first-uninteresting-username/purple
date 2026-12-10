@@ -50,7 +50,14 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   falls back to MediaProjection (system consent each time). Off by default; the model may turn it
   on or off itself with the `share_screen` tool.
 - Context window compression on, so video sessions aren't capped at 2 min.
-- No text chat in v1.
+- Text mode (user, 2026-12-10): a keyboard button in the sheet's top-left corner (the toolbar has
+  no room for a sixth item next to the Think label) switches the running Live session to typing.
+  The mic stops, the speaker and audio focus are released, and a `contextUpdate` adds a system
+  note that replies are read, not heard. Live native-audio models only answer in audio, so the reply
+  shown is the output transcription (the unheard audio is still billed). Typed messages go out as
+  `realtimeInput.text`; the conversation shows full lines (scrollable, selectable) with an input
+  field above the toolbar. No silence timeout in text mode. The same corner button (a mic) goes
+  back to voice. Each new session starts in voice.
 
 ### Gemini API usage & cost (checked against pricing page, 2026-12-09)
 - All users use the paid Gemini API (billing-enabled project, own key).

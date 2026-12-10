@@ -47,6 +47,13 @@ class SetupAndProfilesTest {
         assertThat(setup.systemInstruction).contains("The phone is locked:")
     }
 
+    @Test fun `text mode tells the model its replies are read, not heard`() {
+        assertThat(SetupBuilder.build(input()).systemInstruction).doesNotContain("typing to you")
+        val s = SetupBuilder.build(input(memories = listOf("Sister is Ana")).copy(textMode = true)).systemInstruction
+        assertThat(s).contains("typing to you")
+        assertThat(s.indexOf("typing to you")).isLessThan(s.indexOf("Sister is Ana"))
+    }
+
     @Test fun `thinking mode forces non-blocking declarations`() {
         val setup = SetupBuilder.build(input(thinking = ThinkingLevel.MEDIUM))
         assertThat(setup.thinkingLevel).isEqualTo(ThinkingLevel.MEDIUM)
