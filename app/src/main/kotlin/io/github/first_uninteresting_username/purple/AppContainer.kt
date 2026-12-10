@@ -105,7 +105,7 @@ class AppContainer(private val context: Context) {
 
     /** Built-in tool names for the per-tool toggles in settings. */
     val builtInToolNames: List<String> by lazy {
-        (sessionTools.all + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + agentTools.all).map { it.spec.name } +
+        (sessionTools.all + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all).map { it.spec.name } +
             listOf("quick_search", "search", "read_url", "research", "t3_list_threads", "t3_read_thread", "t3_send_message", "t3_start_thread")
     }
 
@@ -115,7 +115,7 @@ class AppContainer(private val context: Context) {
 
     private suspend fun registry(exa: ExaTools, mcpTools: List<io.github.first_uninteresting_username.purple.core.tools.Tool>): ToolRegistry {
         val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty() + memoryTools.all +
-            screenTools.all + deviceTools.all + phoneTools.all + agentTools.all + mcpTools
+            screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + mcpTools
         val s = settings.current()
         val scoped = if (s.lockScreenScope == LockScreenScope.EVERYTHING_REQUIRES_UNLOCK) tools.map { it.requiringUnlock() } else tools
         // Closing Purple always works, locked or not.
@@ -158,7 +158,14 @@ class AppContainer(private val context: Context) {
     private val deviceActions by lazy { AndroidDeviceActions(context) }
     private val deviceTools by lazy { DeviceTools(deviceActions) }
     private val phoneTools by lazy {
-        PhoneTools(AndroidPhoneActions(context) { perms -> host.ensurePermissions(*perms) }, apps = deviceActions::launcherApps)
+        PhoneTools(AndroidPhoneActions(context) { perms -> host.ensurePermissions(*perms) }, notifications = notificationTools, apps = deviceActions::launcherApps)
+    }
+
+    /** read_notifications / now_playing over Purple's notification listener (when allowed). */
+    private val notificationTools by lazy {
+        io.github.first_uninteresting_username.purple.core.tools.notify.NotificationTools(
+            io.github.first_uninteresting_username.purple.assistant.PurpleNotificationListener.access(context),
+        )
     }
 
     private val screenTools by lazy {
@@ -260,6 +267,7 @@ class AppContainer(private val context: Context) {
         },
         t3 = t3Http,
         onT3Paired = { T3ExpiryJob.paired(context) },
+        notificationAccess = { io.github.first_uninteresting_username.purple.assistant.PurpleNotificationListener.granted(context) },
         onRetentionChanged = ::cleanHistory,
         deleteAllHistory = ::deleteAllHistory,
         memories = database.memories().observeAll().map { list -> list.map { it.id to it.text } },

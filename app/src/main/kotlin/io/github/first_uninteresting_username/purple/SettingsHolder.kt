@@ -76,6 +76,8 @@ class SettingsHolder(
     private val monthTotal: suspend () -> Double = { 0.0 },
     /** A new T3 Code pairing was saved (restarts the expiry reminders). */
     private val onT3Paired: () -> Unit = {},
+    /** Notification access is allowed. */
+    private val notificationAccess: () -> Boolean = { false },
 ) {
     private val monthLabel = MutableStateFlow<String?>(null)
 
@@ -99,7 +101,12 @@ class SettingsHolder(
     }
 
     /** Re-reads whether the accessibility service is on (call on resume). */
-    fun refreshPhoneControl() = local.update { it.copy(phoneControlOn = io.github.first_uninteresting_username.purple.a11yservice.PurpleAccessibilityService.Bridge.available) }
+    fun refreshPhoneControl() = local.update {
+        it.copy(
+            phoneControlOn = io.github.first_uninteresting_username.purple.a11yservice.PurpleAccessibilityService.Bridge.available,
+            notificationAccessOn = notificationAccess(),
+        )
+    }
 
     /** Set by the screen: opens the system file picker for export / import. */
     var pickExportFile: (passphrase: String) -> Unit = {}

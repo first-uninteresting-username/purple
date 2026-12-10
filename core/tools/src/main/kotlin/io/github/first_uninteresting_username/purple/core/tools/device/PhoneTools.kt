@@ -47,7 +47,12 @@ interface PhoneActions {
  * is said as "not visible to Purple". Calls confirm; message drafts and shares open the other app
  * where the user sends. Media, volume and flashlight work on the lock screen.
  */
-class PhoneTools(private val phone: PhoneActions, private val apps: () -> List<AppEntry> = { emptyList() }) {
+class PhoneTools(
+    private val phone: PhoneActions,
+    /** With notification access, media control goes to an app's media session (see NotificationTools). */
+    private val notifications: io.github.first_uninteresting_username.purple.core.tools.notify.NotificationTools? = null,
+    private val apps: () -> List<AppEntry> = { emptyList() },
+) {
     private fun spec(name: String, description: String, params: JsonObject, lock: Boolean, sideEffect: SideEffect = SideEffect.None, confirm: ((JsonObject) -> String)? = null) = ToolSpec(
         name = name, description = description, parameters = params, behavior = ToolBehavior.Blocking,
         sideEffect = sideEffect, lockScreenAllowed = lock, scheduling = ResultScheduling.WhenIdle, confirmSummary = confirm,
@@ -119,11 +124,17 @@ class PhoneTools(private val phone: PhoneActions, private val apps: () -> List<A
     }
 
     val mediaControl = tool(spec(
-        "media_control", "Control whatever is playing: play_pause, play, pause, next, previous, stop.",
-        ToolSchema.obj(mapOf("action" to ToolSchema.string("The action.", enum = MediaAction.entries.map { it.wire })), required = listOf("action")),
+        "media_control", "Control media: play_pause, play, pause, next, previous, stop. Goes to the app playing (or the " +
+            "last one) unless app is given.",
+        ToolSchema.obj(mapOf(
+            "action" to ToolSchema.string("The action.", enum = MediaAction.entries.map { it.wire }),
+            "app" to ToolSchema.string("Optional media app, e.g. Spotify."),
+        ), required = listOf("action")),
         lock = true,
     )) { a ->
         val action = MediaAction.entries.firstOrNull { it.wire == a.str("action") } ?: return@tool missing("action")
+        notifications?.controlMedia(action, a.str("app"))?.let { return@tool it }
+        if (a.str("app") != null && notifications == null) return@tool ToolResult.Error("Purple can only send media keys to the last app that played.")
         if (!phone.media(action)) return@tool ToolResult.Error("Nothing responded to the media key.")
         ToolResult.Ok(buildJsonObject { put("done", action.wire) })
     }

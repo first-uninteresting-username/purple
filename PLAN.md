@@ -100,8 +100,11 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   create, delete, call, pay, share) ask for confirmation by default. The user can switch that off
   per session ("don't ask again this session"). The model may still show an explicit confirm
   prompt when it judges it wise (e.g. suspected prompt injection). Global stop always visible.
-- Media: play/pause/skip via media key events (no permission); now-playing / per-app control
-  needs notification-listener access (restricted settings). DND needs policy access grant.
+- Media: with notification access, `now_playing` (song, artist, app, playing/paused; lock screen
+  OK) and `media_control` go through media sessions: the named app, else the one playing, else the
+  latest. Without it, media keys to the last app that played (Purple's own media session steps
+  aside while the key is sent). Music that starts mid-session doesn't mute Purple: on a permanent
+  focus loss it keeps talking and asks for focus again with its next reply. DND needs policy access grant.
   Wi-Fi/BT: system panel, or accessibility agent toggles the QS tile.
 - Proactive Video: off by default, toggle per session in the camera/screen view.
 - Closing (2026-12-10): `end_conversation` tool: the model closes Purple when the user says
@@ -118,7 +121,11 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   at the top (accessibility overlay: presence shape + Stop; tap it to bring the sheet back);
   gestures pass through the pill. The sheet returns 2.5 s after the last agent step, or at once
   for a confirmation.
-- Not in v1: notification reading.
+- Notifications (user, 2026-12-10, replaces "not in v1"): with notification access (a
+  NotificationListenerService, restricted setting for sideloads), `read_notifications` reads every
+  app's notifications, shown ones plus ones removed in the last day (kept in memory only), newest
+  first, optional app filter; needs an unlocked phone. Purple's own, group summaries and
+  service/media notifications are skipped. Nothing is read until the model calls the tool.
 - MCP: Live API has no native MCP. The app is the MCP client (official Kotlin MCP SDK, or ADK
   Kotlin 2.0's Android `RemoteMcpToolsetConfig`): list tools → FunctionDeclarations, toolCall →
   `tools/call` → tool response. Per-server tool allowlists; `send_context_update` to swap tool sets.

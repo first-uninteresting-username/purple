@@ -70,6 +70,8 @@ data class SettingsUiState(
     val backupStatus: String? = null,
     /** Purple's accessibility service is on. */
     val phoneControlOn: Boolean = false,
+    /** Notification access is allowed. */
+    val notificationAccessOn: Boolean = false,
     val mcpServers: List<McpServerUi> = emptyList(),
     val prefs: GeneralPrefs = GeneralPrefs(),
     /** Built-in tools and whether each is on. */
@@ -142,6 +144,7 @@ data class SettingsActions(
     val onExport: (String) -> Unit = {},
     val onImport: (String) -> Unit = {},
     val onOpenAccessibilitySettings: () -> Unit = {},
+    val onOpenNotificationAccess: () -> Unit = {},
     val onOpenAppInfo: () -> Unit = {},
     val onAddMcpServer: (name: String, url: String, auth: String) -> Unit = { _, _, _ -> },
     val onRemoveMcpServer: (String) -> Unit = {},
@@ -198,6 +201,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
         McpSection(state.mcpServers, actions)
         HorizontalDivider()
         PhoneControlSection(state.phoneControlOn, actions.onOpenAccessibilitySettings, actions.onOpenAppInfo)
+        NotificationAccessSection(state.notificationAccessOn, actions.onOpenNotificationAccess, actions.onOpenAppInfo)
         HorizontalDivider()
         BackupSection(state.backupStatus, actions.onExport, actions.onImport)
         HorizontalDivider()
@@ -363,6 +367,31 @@ private fun PhoneControlSection(on: Boolean, onOpenAccessibility: () -> Unit, on
             }
         } else {
             TextButton(onClick = onOpenAccessibility) { Text("Accessibility settings") }
+        }
+    }
+}
+
+@Composable
+private fun NotificationAccessSection(on: Boolean, onOpen: () -> Unit, onOpenAppInfo: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Notification access", style = MaterialTheme.typography.titleMedium)
+        Text(if (on) "On" else "Off", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        Text(
+            "Lets Purple read your notifications from all apps (also ones removed in the last day, kept in memory only) and " +
+                "see and control what's playing in any media app. Read only when you ask; notifications need an unlocked phone.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (!on) {
+            Text(
+                "Sideloaded apps: if the switch is greyed out, open App info → ⋮ → “Allow restricted settings” first.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onOpen) { Text("Allow notification access") }
+                TextButton(onClick = onOpenAppInfo) { Text("App info") }
+            }
+        } else {
+            TextButton(onClick = onOpen) { Text("Notification access settings") }
         }
     }
 }

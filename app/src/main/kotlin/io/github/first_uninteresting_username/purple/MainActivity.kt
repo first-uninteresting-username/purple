@@ -107,6 +107,7 @@ class MainActivity : ComponentActivity() {
                                 onBack = { showSettings = false },
                                 onOpenDebug = { showDebug = true },
                                 onOpenAccessibilitySettings = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                                onOpenNotificationAccess = ::openNotificationAccess,
                                 onOpenAppInfo = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) },
                             ),
                             Modifier.safeDrawingPadding(),
@@ -125,6 +126,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Purple's page in Notification access (falls back to the list). */
+    private fun openNotificationAccess() {
+        val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+            Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+            io.github.first_uninteresting_username.purple.assistant.PurpleNotificationListener.component(this).flattenToString(),
+        )
+        runCatching { startActivity(detail) }.onFailure { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
     }
 
     @Composable
@@ -149,6 +159,7 @@ class MainActivity : ComponentActivity() {
             geminiOk = st.geminiCheck == io.github.first_uninteresting_username.purple.feature.settings.KeyCheck.Valid, geminiStatus = status(st.geminiCheck),
             exaOk = st.exaCheck == io.github.first_uninteresting_username.purple.feature.settings.KeyCheck.Valid, exaStatus = status(st.exaCheck),
             mic = mic, assistant = assistant, gestureConfirmed = gestureConfirmed, phoneControl = st.phoneControlOn, cap = app?.monthlyCapUsd,
+            notificationAccess = st.notificationAccessOn,
         )
         OnboardingScreen(
             OnboardingUiState(Checklist.steps(facts)),
@@ -162,6 +173,7 @@ class MainActivity : ComponentActivity() {
                 onOpenSystemSettings = { startActivity(Intent(Settings.ACTION_SETTINGS)) },
                 onOpenAppInfo = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) },
                 onOpenAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                onOpenNotificationAccess = ::openNotificationAccess,
                 onSetCap = { cap -> lifecycleScope.launch { container.settings.update { it.copy(monthlyCapUsd = cap) } } },
                 onFinish = onDone,
             ),
