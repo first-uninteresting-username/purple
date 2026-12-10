@@ -47,9 +47,9 @@ each section.
 - [x] N11 Assistant shell: VoiceInteractionService + VoiceInteractionSessionService (ROLE_ASSISTANT),
       the sheet hosted in the session window, foreground service (microphone type) with ongoing
       notification (mute / end), mic permission request. Launcher activity opens a minimal screen.
-- [ ] N12 Minimal key + model settings screen (Gemini key, Exa key, Live model, voice) backed by
+- [x] N12 Minimal key + model settings screen (Gemini key, Exa key, Live model, voice) backed by
       `:core:data`, enough to test on the phone. Full onboarding comes later.
-- [ ] N13 CI uploads a debug APK artifact on every PR push (debug-signed, installable with
+- [x] N13 CI uploads a debug APK artifact on every PR push (debug-signed, installable with
       `adb install`). Add a "How to try it on the phone" section to the PR description and README.
 - [ ] N14 Wire Exa tools + source cards + cost display end to end through the controller
       (milestone 3 minus Google grounding, which waits on the user's quota answer).
@@ -122,6 +122,14 @@ each section.
   mid-session come from SCREEN_OFF (secure device → treated as locked) / USER_PRESENT broadcasts.
   Personal tools on the lock screen launch `UnlockActivity` (requestDismissKeyguard). Earcons are
   not built yet: earcon effects vibrate a click for now; tool start = haptic tick.
+- N12: `GeminiCatalog` (`:core:live`, OkHttp) validates the Gemini key with `GET /v1beta/models`
+  (also fills the Live model picker, filtered to `bidiGenerateContent`) and loads voices from
+  `GET /v1beta/voices?type=prebuilt` (paged). Settings live behind a "Settings" button on the
+  launcher screen (no navigation library yet). The Exa key is not validated yet (onboarding).
+  Voice previews (short Live session per voice, docs/verify.md (c)) are not built yet.
+- N13: debug APKs are signed with a committed, public debug keystore
+  (`tools/signing/debug.keystore`, password `android`) and `versionCode` = GitHub run number, so
+  each CI build installs over the previous one with `adb install -r`. Artifact: `purple-debug-apk`.
 
 ## Stubbed / not started (outside N1–N8)
 - Empty modules: `:core:audio`, `:core:vision`, `:a11yservice`, `:feature:history`,
