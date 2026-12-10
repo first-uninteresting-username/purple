@@ -61,7 +61,10 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 okhttp-sse = { module = "com.squareup.okhttp3:okhttp-sse", version.ref = "okhttp" }
 okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver3", version.ref = "okhttp" }
-genai-kotlin = { module = "com.google.genai:google-genai-kotlin", version.ref = "genai" }
+# The -jvm artifact on purpose: the KMP root resolves to google-genai-kotlin-android in the app, and
+# that variant throws "SECURITY FATAL" whenever a Client gets an API key (bring-your-own-key is how
+# Purple works). The JVM variant has the same Ktor/OkHttp deps and no such check.
+genai-kotlin = { module = "com.google.genai:google-genai-kotlin-jvm", version.ref = "genai" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
 truth = { module = "com.google.truth:truth", version.ref = "truth" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
