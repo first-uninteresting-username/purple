@@ -13,6 +13,8 @@ interface AssistantAudio {
     /** Smoothed 0..1 level of the model's voice as it is played. */
     val outputLevel: StateFlow<Float>
     val focus: StateFlow<AudioFocusState>
+    /** "Audio moved to Buds" when the output route changes mid-session. */
+    val routeNotices: Flow<String> get() = kotlinx.coroutines.flow.emptyFlow()
 
     /** Requests audio focus and starts the player. */
     fun start()

@@ -30,6 +30,8 @@ import io.github.first_uninteresting_username.purple.core.tools.Confirmer
 import io.github.first_uninteresting_username.purple.core.tools.LockStateSource
 import io.github.first_uninteresting_username.purple.core.tools.ToolCall
 import io.github.first_uninteresting_username.purple.core.tools.ToolDispatcher
+import io.github.first_uninteresting_username.purple.core.tools.ToolRegistry
+import io.github.first_uninteresting_username.purple.core.tools.SessionToolPolicy
 import io.github.first_uninteresting_username.purple.core.tools.ToolObserver
 import io.github.first_uninteresting_username.purple.core.tools.ToolPresentation
 import io.github.first_uninteresting_username.purple.core.tools.Unlocker
@@ -37,6 +39,9 @@ import io.github.first_uninteresting_username.purple.feature.sheet.CaptionLine
 import io.github.first_uninteresting_username.purple.feature.sheet.SheetUiState
 import io.github.first_uninteresting_username.purple.feature.sheet.SourceCard
 import io.github.first_uninteresting_username.purple.feature.sheet.Speaker
+import io.github.first_uninteresting_username.purple.feature.sheet.TextCard
+import io.github.first_uninteresting_username.purple.core.data.db.HistoryStore
+import io.github.first_uninteresting_username.purple.core.data.db.ToolCallStatus
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
@@ -61,7 +66,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** What a session is opened with; [silenceTimeout] null = never end on silence. */
-data class SessionConfig(val input: SetupInput, val silenceTimeout: Duration?)
+data class SessionConfig(
+    val input: SetupInput,
+    val silenceTimeout: Duration?,
+    /** Settings → Confirmations off: side-effect tools don't ask (the model can still force a prompt). */
+    val confirmations: Boolean = true,
+)
 
 /** Thrown by the config provider when the session can't start (no key…); shown as the error. */
 class SessionSetupException(val reason: ErrorReason, message: String) : Exception(message)
@@ -83,6 +93,10 @@ class SessionController(
     private val unlocker: Unlocker,
     private val effects: (SessionEffect) -> Unit = {},
     private val retryDelays: List<Duration> = listOf(500.milliseconds, 1.seconds, 2.seconds, 4.seconds),
+    /** Conversation history (null = not recorded, e.g. in tests). */
+    private val history: HistoryStore? = null,
+    /** Debug panel log (settings). */
+    private val debug: DebugLog? = null,
 ) {
     private data class Extras(
         val captions: List<CaptionLine> = emptyList(),
@@ -93,6 +107,14 @@ class SessionController(
         val sources: List<SourceCard> = emptyList(),
         /** Gemini + Exa spend of this session, USD. */
         val costUsd: Double = 0.0,
+        val card: TextCard? = null,
+        val cameraOn: Boolean = false,
+        val screenSharing: Boolean = false,
+        val proactiveVideo: Boolean = false,
+        /** Screen point the agent is acting on (presence drifts toward it). */
+        val actingTarget: Pair<Int, Int>? = null,
+        /** Phone control was used this session: the sheet keeps a Stop button visible. */
+        val agentUsed: Boolean = false,
     )
 
     private val machine = SessionStateMachine()
@@ -110,19 +132,29 @@ class SessionController(
     @Volatile private var locked = false
     @Volatile private var thinking: ThinkingLevel? = null
     @Volatile private var connectedOnce = false
+    @Volatile private var recorder: ConversationRecorder? = null
     private var captions = CaptionLog()
+
+    private fun newCaptionLog() = CaptionLog(onLineDone = { speaker, text -> recorder?.turn(speaker == Speaker.User, text) })
     private var sessionJob: Job? = null
     private val toolJobs = ConcurrentHashMap<String, Job>()
     private val confirmations = ConcurrentHashMap<String, CompletableDeferred<ConfirmationDecision>>()
 
-    /** Invoke: connect and listen. Ignored while a session is running. */
-    fun start() {
+    /** Text shared into Purple (share target), sent once the first connection is up. */
+    @Volatile private var pendingShare: String? = null
+
+    /** Invoke: connect and listen. Ignored while a session is running. [shared] = text the user shared to ask about. */
+    fun start(shared: String? = null) {
         val p = state.value.phase
-        if (p != Phase.Idle && p !is Phase.Error) return
+        if (p != Phase.Idle && p !is Phase.Error) {
+            shared?.let { text -> live?.let { s -> scope.launch { runCatching { s.sendText(SessionMessages.shared(text)) } } } }
+            return
+        }
+        pendingShare = shared
         val previous = sessionJob
         dispatch(SessionEvent.Start)
         extras.value = Extras()
-        captions = CaptionLog()
+        captions = newCaptionLog()
         connectedOnce = false
         sessionJob = scope.launch {
             previous?.join()
@@ -138,6 +170,61 @@ class SessionController(
     }
 
     fun tapShape() = dispatch(SessionEvent.TapInterrupt)
+
+    /** Camera on/off (PLAN.md "Modes"): frames come from the sheet's viewfinder via [onVideoFrame]. */
+    fun setCamera(on: Boolean) {
+        if (on && !state.value.phase.isLive && state.value.phase != Phase.Connecting) return
+        extras.update { it.copy(cameraOn = on) }
+        dispatch(SessionEvent.MediaSharingChanged(on || extras.value.screenSharing))
+    }
+
+    /** Continuous screen sharing started/stopped (frames come through [onVideoFrame]). */
+    fun setScreenSharing(on: Boolean) {
+        extras.update { it.copy(screenSharing = on, notice = if (on) "Sharing your screen" else it.notice) }
+        dispatch(SessionEvent.MediaSharingChanged(on || extras.value.cameraOn))
+    }
+
+    /** One image for the model (view_screen's screenshot); marks the screen as shared. */
+    suspend fun sendImage(jpeg: ByteArray): Boolean {
+        val session = live ?: return false
+        if (!state.value.phase.isLive) return false
+        extras.update { it.copy(notice = "Screen shared") }
+        return runCatching { session.sendVideoFrame(jpeg) }.isSuccess
+    }
+
+    /** Proactive Video (PLAN.md "Modes"): the model may speak up about what it sees. Reconnects with the handle. */
+    fun setProactiveVideo(on: Boolean) {
+        val session = live ?: return
+        val cfg = current ?: return
+        if (!CapabilityProfile.forModel(cfg.input.model).proactiveVideo) return
+        session.changeProactiveVideo(on)
+        extras.update { it.copy(proactiveVideo = on) }
+    }
+
+    /** A JPEG frame (≤768 px, already rate-limited and deduplicated) for the model. */
+    fun onVideoFrame(jpeg: ByteArray) {
+        val session = live ?: return
+        if (!(extras.value.cameraOn || extras.value.screenSharing) || !state.value.phase.isLive) return
+        scope.launch { runCatching { session.sendVideoFrame(jpeg) } }
+    }
+
+    /** Phone control stopped by the user: say so, and tell the model not to try again. */
+    fun agentStopped() {
+        extras.update { it.copy(notice = "Phone control stopped") }
+        live?.let { s -> scope.launch { runCatching { s.sendText("[Purple system note, not from the user] The user pressed Stop on phone control. Don't use phone control tools again in this conversation; acknowledge briefly.") } } }
+    }
+
+    fun setActingTarget(point: Pair<Int, Int>?) =
+        extras.update { it.copy(actingTarget = point, agentUsed = it.agentUsed || point != null) }
+
+    /** Headset / car media button (see [HeadsetButton]). */
+    fun headsetButton() {
+        when (HeadsetButton.action(state.value)) {
+            HeadsetButton.Action.Interrupt -> tapShape()
+            HeadsetButton.Action.End -> end()
+            HeadsetButton.Action.None -> Unit
+        }
+    }
 
     fun setMuted(muted: Boolean) = extras.update { it.copy(muted = muted) }
 
@@ -160,12 +247,26 @@ class SessionController(
     }
 
     /** Keyguard shown/dismissed mid-session: swap to the tool set allowed in that state. */
+    @Volatile private var dispatcher: ToolDispatcher? = null
+
+    /** The tool set changed mid-session (e.g. MCP servers edited): swap it and tell the model (`contextUpdate`). */
+    fun replaceTools(registry: ToolRegistry) {
+        val session = live ?: return
+        val cfg = current ?: return
+        val input = cfg.input.copy(registry = registry, locked = locked)
+        current = cfg.copy(input = input)
+        dispatcher?.registry = registry
+        val profile = CapabilityProfile.forModel(input.model)
+        val tools = SetupBuilder.tools(registry, locked, thinking, input.googleGrounding, profile)
+        scope.launch { session.updateContext(SetupBuilder.systemInstruction(input), tools, supported = profile.contextUpdate) }
+    }
+
     fun onLockChanged(nowLocked: Boolean) {
         if (nowLocked == locked) return
         locked = nowLocked
         val session = live ?: return
         val cfg = current ?: return
-        val input = cfg.input.copy(locked = nowLocked)
+        val input = (current ?: cfg).input.copy(locked = nowLocked)
         val profile = CapabilityProfile.forModel(input.model)
         val tools = SetupBuilder.tools(input.registry, nowLocked, thinking, input.googleGrounding, profile)
         scope.launch { session.updateContext(SetupBuilder.systemInstruction(input), tools, supported = profile.contextUpdate) }
@@ -182,6 +283,7 @@ class SessionController(
             fail(ErrorReason.Unknown, e.message); return
         }
         current = cfg
+        recorder = history?.let { ConversationRecorder(scope, it, cfg.input.model) }
         locked = cfg.input.locked
         thinking = cfg.input.thinking
         try {
@@ -195,17 +297,23 @@ class SessionController(
                     lockState = lockState,
                     observer = toolObserver,
                     caps = { CapabilityProfile.forModel(cfg.input.model).toolCaps(thinking) },
+                    policy = SessionToolPolicy(skipConfirmations = !cfg.confirmations),
                 )
+                this@SessionController.dispatcher = dispatcher
                 audio.start()
                 session.start()
                 launch { micLoop(session) }
                 launch { silenceWatch(cfg.silenceTimeout) }
                 launch { audio.focus.collect { if (it.endSession) end() } }
+                launch { audio.routeNotices.collect { n -> extras.update { it.copy(notice = n) } } }
                 launch { closeWhenEnding(session) }
                 session.signals.collect { onSignal(it, session, dispatcher, cfg) }
                 coroutineContext.cancelChildren()
             }
         } finally {
+            captions.finish()
+            recorder?.end()
+            recorder = null
             toolJobs.values.forEach { it.cancel() }
             toolJobs.clear()
             confirmations.values.forEach { it.complete(ConfirmationDecision.Denied) }
@@ -258,15 +366,31 @@ class SessionController(
             is SessionSignal.Reconnecting -> dispatch(
                 SessionEvent.ConnectionInterrupted(if (signal.cause == ReconnectCause.Dropped) InterruptCause.NetworkLost else InterruptCause.GoAway),
             )
-            SessionSignal.Reconnected -> dispatch(SessionEvent.SetupComplete)
-            is SessionSignal.Failed -> fail(SessionMessages.reason(signal.failure), null)
+            SessionSignal.Reconnected -> { debug?.add("live", "reconnected"); dispatch(SessionEvent.SetupComplete) }
+            is SessionSignal.Failed -> { debug?.add("error", "failed: ${signal.failure}"); fail(SessionMessages.reason(signal.failure), null) }
             SessionSignal.Ended -> dispatch(SessionEvent.Closed)
         }
     }
 
     private fun onEvent(e: LiveEvent, session: ResilientLiveSession, dispatcher: ToolDispatcher, cfg: SessionConfig) {
+        debug?.let { d ->
+            when (e) {
+                LiveEvent.SetupComplete -> d.add("live", "setup complete (${cfg.input.model})")
+                LiveEvent.Interrupted -> d.add("live", "interrupted")
+                is LiveEvent.TurnComplete -> d.add("live", "turn complete" + (e.idle?.let { " idle=$it" } ?: ""))
+                is LiveEvent.GoAway -> d.add("live", "goAway, time left ${e.timeLeft}")
+                is LiveEvent.ToolCalls -> e.calls.forEach { d.add("tool", "call ${it.name} ${it.args.toString().take(120)}") }
+                is LiveEvent.ToolCallsCancelled -> d.add("tool", "cancelled ${e.ids}")
+                is LiveEvent.Usage -> d.add("usage", "prompt ${e.usage.promptTokens} (${e.usage.promptByModality}), response ${e.usage.responseTokens}, thoughts ${e.usage.thoughtsTokens}")
+                else -> Unit
+            }
+        }
         when (e) {
-            LiveEvent.SetupComplete -> { connectedOnce = true; dispatch(SessionEvent.SetupComplete) }
+            LiveEvent.SetupComplete -> {
+                connectedOnce = true
+                dispatch(SessionEvent.SetupComplete)
+                pendingShare?.let { text -> pendingShare = null; scope.launch { runCatching { session.sendText(SessionMessages.shared(text)) } } }
+            }
             is LiveEvent.VoiceActivity -> dispatch(if (e.start) SessionEvent.UserActivityStart else SessionEvent.UserActivityEnd)
             is LiveEvent.InputTranscript -> {
                 if (state.value.phase == Phase.Listening) dispatch(SessionEvent.UserActivityStart)
@@ -303,11 +427,25 @@ class SessionController(
     }
 
     private fun runTool(call: ToolCall, session: ResilientLiveSession, dispatcher: ToolDispatcher) {
+        val rec = recorder
+        rec?.toolStarted(call.id, call.name, call.args.toString())
+        val started = System.currentTimeMillis()
         val job = scope.launch(start = CoroutineStart.LAZY) {
+            var status = ToolCallStatus.CANCELLED
+            var result: String? = null
             try {
                 val response = dispatcher.dispatch(call)
+                val error = (response.response["error"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                status = when {
+                    error == null -> ToolCallStatus.OK
+                    error.contains("declined") -> ToolCallStatus.DECLINED
+                    else -> ToolCallStatus.ERROR
+                }
+                result = response.response.toString().take(20_000)
                 session.sendToolResponses(listOf(response))
             } finally {
+                rec?.toolFinished(call.id, status, result)
+                debug?.add("tool", "${call.name} → $status in ${System.currentTimeMillis() - started} ms")
                 toolJobs.remove(call.id)
                 dispatch(SessionEvent.ToolFinished(call.id))
             }
@@ -328,8 +466,9 @@ class SessionController(
         )
         val cost = runCatching { tracker.geminiCost(model, sample) }.getOrDefault(0.0)
         extras.update { it.copy(costUsd = it.costUsd + cost) }
+        debug?.add("cost", "gemini +$" + String.format(java.util.Locale.ROOT, "%.5f", cost))
         scope.launch {
-            runCatching { tracker.recordGemini(null, model, sample) }.getOrNull()?.let(::onCap)
+            runCatching { tracker.recordGemini(recorder?.id, model, sample) }.getOrNull()?.let(::onCap)
         }
     }
 
@@ -337,11 +476,29 @@ class SessionController(
     fun recordExa(kind: String, usd: Double) {
         extras.update { it.copy(costUsd = it.costUsd + usd) }
         val tracker = costTracker ?: return
-        scope.launch { runCatching { tracker.recordExa(null, kind, usd) }.getOrNull()?.let(::onCap) }
+        val conversation = recorder?.id
+        scope.launch { runCatching { tracker.recordExa(conversation, kind, usd) }.getOrNull()?.let(::onCap) }
+    }
+
+    /** Shows a longer text in the sheet (the model speaks a summary). */
+    fun showCard(title: String, text: String) = extras.update { it.copy(card = TextCard(title, text)) }
+
+    fun dismissCard() = extras.update { it.copy(card = null) }
+
+    /**
+     * Tells the model something happened outside the conversation (a T3 Code thread finished…) so
+     * it says it out loud; shown as the sheet notice too. Ignored when no session is live.
+     */
+    fun announce(notice: String, forModel: String) {
+        val session = live ?: return
+        if (!state.value.phase.isLive) return
+        extras.update { it.copy(notice = notice) }
+        scope.launch { runCatching { session.sendText(forModel) } }
     }
 
     /** Exa search results → source cards (newest first, deduplicated by URL). */
     fun showSources(sources: List<SourceCard>) {
+        sources.forEach { recorder?.source(it.url, it.title) }
         extras.update { x -> x.copy(sources = (sources + x.sources).distinctBy { it.url }.take(MAX_SOURCES)) }
     }
 
@@ -404,6 +561,12 @@ class SessionController(
         muted = x.muted,
         thinkingHarder = x.thinkingHarder,
         cost = ExaWiring.costLabel(x.costUsd),
+        card = x.card,
+        cameraOn = x.cameraOn,
+        sharingScreen = x.screenSharing,
+        proactiveVideo = x.proactiveVideo,
+        actingTarget = x.actingTarget,
+        showAgentStop = x.agentUsed,
     )
 
     private fun Map<String, Int>.toModalities(): Map<Modality, Int> =

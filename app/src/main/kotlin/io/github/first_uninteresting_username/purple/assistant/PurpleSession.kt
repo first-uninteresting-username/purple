@@ -1,6 +1,11 @@
 package io.github.first_uninteresting_username.purple.assistant
 
+import android.app.assist.AssistStructure
 import android.content.Context
+import android.graphics.Bitmap
+import io.github.first_uninteresting_username.purple.core.vision.ScreenNode
+import io.github.first_uninteresting_username.purple.core.vision.ScreenText
+import io.github.first_uninteresting_username.purple.core.vision.jpeg
 import android.os.Bundle
 import android.view.View
 import androidx.compose.ui.platform.ComposeView
@@ -49,11 +54,36 @@ class PurpleSession(context: Context) : VoiceInteractionSession(context), Lifecy
         }
     }
 
+    override fun onPrepareShow(args: Bundle?, showFlags: Int) {
+        super.onPrepareShow(args, showFlags)
+        host.screen = null // a new invoke captures a new screen
+    }
+
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         host.controller.start()
     }
+
+    /** Assist data (PLAN.md "Screen context"): kept locally; sent only through view_screen. */
+    override fun onHandleAssist(state: AssistState) {
+        val structure = state.assistStructure ?: return
+        val roots = (0 until structure.windowNodeCount).map { node(structure.getWindowNodeAt(it).rootViewNode) }
+        val previous = host.screen
+        host.screen = CapturedScreen(ScreenText.flatten(roots), previous?.jpeg, structure.activityComponent?.packageName)
+    }
+
+    override fun onHandleScreenshot(screenshot: Bitmap?) {
+        val jpeg = screenshot?.let { jpeg(it, 0) }
+        val previous = host.screen
+        host.screen = CapturedScreen(previous?.text.orEmpty(), jpeg, previous?.app)
+    }
+
+    private fun node(v: AssistStructure.ViewNode, depth: Int = 0): ScreenNode = ScreenNode(
+        text = v.text?.toString(),
+        description = v.contentDescription?.toString(),
+        children = if (depth > 40) emptyList() else (0 until v.childCount).map { node(v.getChildAt(it), depth + 1) },
+    )
 
     override fun onHide() {
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)

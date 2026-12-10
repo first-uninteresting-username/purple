@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -133,20 +134,42 @@ fun PresenceShape(
     }
     val (breatheAmp, breathePeriod) = PresenceMotionSpec.breathe(spec.motion)
     val path = remember { Path() }
+    val wavy = remember { Path() }
     Box(modifier.semantics { contentDescription = label }) {
         Canvas(Modifier.size(size)) {
             val breathe = if (breathePeriod > 0) 1f + breatheAmp * sin(2 * PI * clockMs / breathePeriod).toFloat() else 1f
             val s = breathe * PresenceMotionSpec.voiceScale(smoothed) * 0.86f
             morph.toPath(progress.value, path)
+            val wave = PresenceMotionSpec.wave(spec.motion)
+            val drawn = if (wave != null) wavyPath(path, wave, clockMs / 1000f * wave.speedRadPerSec, wavy) else path
             scale(s) {
                 rotate(angle) {
-                    drawPolygonPath(path, if (spec.outlined) Color.Transparent else color, if (spec.outlined) color else null, unit = true)
+                    drawPolygonPath(drawn, if (spec.outlined) Color.Transparent else color, if (spec.outlined) color else null, unit = true)
                 }
             }
             if (spec.motion == PresenceMotion.RotateWithOrbit) drawOrbit(angle, color)
         }
     }
 }
+
+private val measure = PathMeasure()
+
+/** [src] (unit space) resampled with a radial wave at [phase] into [out]. */
+private fun wavyPath(src: Path, wave: PresenceMotionSpec.Wave, phase: Float, out: Path): Path {
+    out.reset()
+    measure.setPath(src, forceClosed = true)
+    val length = measure.length
+    if (length <= 0f) return src
+    for (i in 0..WAVE_SAMPLES) {
+        val p = measure.getPosition(length * i / WAVE_SAMPLES)
+        val (x, y) = PresenceMotionSpec.wavy(p.x, p.y, phase, wave)
+        if (i == 0) out.moveTo(x, y) else out.lineTo(x, y)
+    }
+    out.close()
+    return out
+}
+
+private const val WAVE_SAMPLES = 240
 
 private fun RoundedPolygon.unitPath(): Path = Morph(this, this).toPath(1f)
 

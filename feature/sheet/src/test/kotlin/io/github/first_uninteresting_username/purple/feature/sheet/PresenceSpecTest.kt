@@ -33,4 +33,21 @@ class PresenceSpecTest {
         assertThat(PresenceMotionSpec.MORPH_DAMPING).isEqualTo(0.8f)
         assertThat(PresenceMotionSpec.MORPH_STIFFNESS).isEqualTo(380f)
     }
+
+    @Test fun `thinking and reconnecting have a wavy edge, nothing else does`() {
+        val wavy = Presence.entries.filter { p -> PresenceSpec.of(p)?.let { PresenceMotionSpec.wave(it.motion) } != null }
+        assertThat(wavy).containsExactly(Presence.Thinking, Presence.Reconnecting)
+    }
+
+    @Test fun `wave pushes points radially and keeps the centre`() {
+        val w = PresenceMotionSpec.Wave(amplitude = 0.1f, count = 4, speedRadPerSec = 1f)
+        // theta = 0, sin(pi/2) = 1 → 10% further out.
+        val (x, y) = PresenceMotionSpec.wavy(1f, 0.5f, phase = (Math.PI / 2).toFloat(), w)
+        assertThat(x).isWithin(1e-5f).of(1.05f)
+        assertThat(y).isWithin(1e-5f).of(0.5f)
+        // phase = -pi/2 → 10% further in.
+        val (x2, _) = PresenceMotionSpec.wavy(1f, 0.5f, phase = (-Math.PI / 2).toFloat(), w)
+        assertThat(x2).isWithin(1e-5f).of(0.95f)
+        assertThat(PresenceMotionSpec.wavy(0.5f, 0.5f, 1f, w)).isEqualTo(0.5f to 0.5f)
+    }
 }

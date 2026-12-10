@@ -10,6 +10,7 @@ import io.github.first_uninteresting_username.purple.core.data.db.PurpleDatabase
 import io.github.first_uninteresting_username.purple.core.data.keys.AndroidKeystoreCipher
 import io.github.first_uninteresting_username.purple.core.data.keys.ApiKeyKind
 import io.github.first_uninteresting_username.purple.core.data.keys.ApiKeyStore
+import io.github.first_uninteresting_username.purple.core.data.settings.LockScreenScope
 import io.github.first_uninteresting_username.purple.core.data.settings.SettingsRepository
 import io.github.first_uninteresting_username.purple.core.data.settings.ThinkingDefault
 import io.github.first_uninteresting_username.purple.core.live.catalog.GeminiCatalog
@@ -30,7 +31,38 @@ import java.time.Clock
 import java.time.ZonedDateTime
 import java.util.Locale
 import kotlin.time.Duration.Companion.seconds
+import io.github.first_uninteresting_username.purple.core.audio.device.ClipPlayer
+import io.github.first_uninteresting_username.purple.core.live.catalog.FileVoicePreviewCache
+import io.github.first_uninteresting_username.purple.core.t3.T3Credentials
+import io.github.first_uninteresting_username.purple.core.t3.T3HttpClient
+import io.github.first_uninteresting_username.purple.session.T3Wiring
+import io.github.first_uninteresting_username.purple.core.tools.exa.ExaClient
+import java.io.File
+import io.github.first_uninteresting_username.purple.core.data.backup.BackupService
+import io.github.first_uninteresting_username.purple.core.data.db.MemoryEntity
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.drop
+import io.github.first_uninteresting_username.purple.mcp.McpServers
+import io.github.first_uninteresting_username.purple.core.data.db.RoomHistoryStore
+import io.github.first_uninteresting_username.purple.a11yservice.PurpleAccessibilityService
+import io.github.first_uninteresting_username.purple.core.tools.agent.AgentStop
+import io.github.first_uninteresting_username.purple.core.tools.agent.AgentTools
+import io.github.first_uninteresting_username.purple.core.tools.device.DeviceTools
+import io.github.first_uninteresting_username.purple.core.tools.device.PhoneTools
+import io.github.first_uninteresting_username.purple.session.AndroidPhoneActions
+import io.github.first_uninteresting_username.purple.core.tools.memory.Memory
+import io.github.first_uninteresting_username.purple.session.AndroidDeviceActions
+import io.github.first_uninteresting_username.purple.session.DebugLog
+import io.github.first_uninteresting_username.purple.core.tools.screen.ScreenAccess
+import io.github.first_uninteresting_username.purple.core.tools.screen.ScreenContext
+import io.github.first_uninteresting_username.purple.core.tools.screen.ScreenTools
+import io.github.first_uninteresting_username.purple.core.tools.memory.MemoryAccess
+import io.github.first_uninteresting_username.purple.core.tools.memory.MemoryTools
+import io.github.first_uninteresting_username.purple.core.data.retention.RetentionCleaner
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import okhttp3.OkHttpClient
 
@@ -42,6 +74,7 @@ private val Context.keyStore by preferencesDataStore("api_keys")
  * Hilt/Koin to keep the dependency graph small and auditable (GrapheneOS, no reflection DI).
  */
 class AppContainer(private val context: Context) {
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val settings = SettingsRepository(context.settingsStore)
     val keys = ApiKeyStore(context.keyStore, AndroidKeystoreCipher())
     val database: PurpleDatabase by lazy { PurpleDatabase.create(context) }
@@ -59,15 +92,94 @@ class AppContainer(private val context: Context) {
     @Volatile private var exaKey: String? = null
     @Volatile private var monthlyCap: Double? = null
 
+    @Volatile private var t3: T3Wiring? = null
+    @Volatile private var sessionExa: ExaTools? = null
+
+    private fun io.github.first_uninteresting_username.purple.core.tools.Tool.requiringUnlock() = object : io.github.first_uninteresting_username.purple.core.tools.Tool {
+        override val spec = this@requiringUnlock.spec.copy(lockScreenAllowed = false)
+        override suspend fun invoke(args: kotlinx.serialization.json.JsonObject) = this@requiringUnlock.invoke(args)
+    }
+
+    /** Built-in tool names for the per-tool toggles in settings. */
+    val builtInToolNames: List<String> by lazy {
+        (memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + agentTools.all).map { it.spec.name } +
+            listOf("quick_search", "search", "read_url", "research", "t3_list_threads", "t3_read_thread", "t3_send_message", "t3_start_thread")
+    }
+
+    val debugLog = DebugLog()
+
+    val mcp = McpServers(context.settingsStore, keys, http)
+
+    private suspend fun registry(exa: ExaTools, mcpTools: List<io.github.first_uninteresting_username.purple.core.tools.Tool>): ToolRegistry {
+        val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty() + memoryTools.all +
+            screenTools.all + deviceTools.all + phoneTools.all + agentTools.all + mcpTools
+        val s = settings.current()
+        val scoped = if (s.lockScreenScope == LockScreenScope.EVERYTHING_REQUIRES_UNLOCK) tools.map { it.requiringUnlock() } else tools
+        return ToolRegistry(scoped).withEnabled(s.disabledTools.associateWith { false })
+    }
+
+    init {
+        // MCP servers edited while a session runs: rebuild the tool set and send a context update.
+        background.launch {
+            mcp.servers.drop(1).collect {
+                val exa = sessionExa ?: return@collect
+                if (host.controller.state.value.phase.isLive) host.controller.replaceTools(registry(exa, mcp.tools()))
+            }
+        }
+    }
+
+    /** Global stop for phone control; reset at each session start. */
+    val agentStop = AgentStop()
+    private val agentTools by lazy {
+        PurpleAccessibilityService.Bridge.onActing = { node -> host.controller.setActingTarget(node?.let { it.centerX to it.centerY }) }
+        AgentTools(PurpleAccessibilityService.Bridge, agentStop)
+    }
+
+    /** "Stop phone control" (sheet or notification): the agent refuses every further step this session. */
+    fun stopAgent() {
+        agentStop.stop()
+        host.controller.setActingTarget(null)
+        host.controller.agentStopped()
+    }
+
+    private val deviceActions by lazy { AndroidDeviceActions(context) }
+    private val deviceTools by lazy { DeviceTools(deviceActions) }
+    private val phoneTools by lazy {
+        PhoneTools(AndroidPhoneActions(context) { perms -> host.ensurePermissions(*perms) }, apps = deviceActions::launcherApps)
+    }
+
+    private val screenTools by lazy {
+        ScreenTools(object : ScreenAccess {
+            override fun latest() = host.screen?.let { ScreenContext(it.text, it.jpeg != null, it.app) }
+            override suspend fun sendScreenshot(): Boolean = host.screen?.jpeg?.let { host.controller.sendImage(it) } ?: false
+        })
+    }
+
+    private val memoryTools by lazy {
+        MemoryTools(object : MemoryAccess {
+            override suspend fun all() = database.memories().all().map { Memory(it.id, it.text) }
+            override suspend fun add(text: String): Long {
+                val now = System.currentTimeMillis()
+                return database.memories().insert(MemoryEntity(text = text, createdAt = now, updatedAt = now))
+            }
+            override suspend fun delete(id: Long) = database.memories().delete(id) > 0
+        })
+    }
+
     /** Called by [SessionController] for each session; also refreshes cached keys. */
-    private suspend fun sessionConfig(exa: ExaTools): SessionConfig {
+    private suspend fun sessionConfig(exa: ExaTools, controller: () -> SessionController, scope: CoroutineScope): SessionConfig {
         val s = settings.current()
         geminiKey = keys.get(ApiKeyKind.GEMINI)
         exaKey = keys.get(ApiKeyKind.EXA)
         monthlyCap = s.monthlyCapUsd
         if (geminiKey.isNullOrBlank()) throw SessionSetupException(ErrorReason.InvalidKey, SessionMessages.NO_GEMINI_KEY)
-        val tools = if (exaKey.isNullOrBlank()) emptyList() else exa.all
-        val registry = ToolRegistry(tools).withEnabled(s.disabledTools.associateWith { false })
+        agentStop.reset()
+        t3?.close()
+        t3 = keys.get(ApiKeyKind.T3_CREDENTIAL)?.let(T3Credentials::decode)
+            ?.takeUnless { it.expired(System.currentTimeMillis()) }
+            ?.let { T3Wiring(scope, http, it, controller) }
+        sessionExa = exa
+        val registry = registry(exa, mcp.tools())
         return SessionConfig(
             input = SetupInput(
                 model = s.liveModel,
@@ -88,6 +200,7 @@ class AppContainer(private val context: Context) {
                 proactiveVideo = s.proactiveVideoDefault,
             ),
             silenceTimeout = s.silenceTimeoutSec?.seconds,
+            confirmations = s.confirmations,
         )
     }
 
@@ -106,13 +219,69 @@ class AppContainer(private val context: Context) {
             scope = scope,
             connector = GenAiLiveConnector(apiKey = { geminiKey }),
             audio = AndroidAssistantAudio(context),
-            config = { sessionConfig(exa) },
+            config = { sessionConfig(exa, { controller }, scope) },
             costTracker = costTracker,
             lockState = { keyguard.isKeyguardLocked },
             unlocker = unlocker,
             effects = effects,
+            history = RoomHistoryStore(database.conversations()),
+            debug = debugLog,
         )
         return controller
+    }
+
+    private val clipPlayer = ClipPlayer()
+
+    /** The settings screen's state holder (one per screen visit). */
+    fun newSettingsHolder(scope: CoroutineScope) = SettingsHolder(
+        scope = scope,
+        settings = settings,
+        keys = keys,
+        catalog = catalog,
+        exaKeyCheck = { key -> ExaClient(http, apiKey = { null }).checkKey(key) },
+        liveConnector = { key -> GenAiLiveConnector(apiKey = { key }) },
+        previewCache = FileVoicePreviewCache(File(context.cacheDir, "voice-previews")),
+        clips = object : ClipOutput {
+            override fun play(pcm24k: ByteArray) = clipPlayer.play(pcm24k)
+            override fun stop() = clipPlayer.stop()
+        },
+        t3 = t3Http,
+        onRetentionChanged = ::cleanHistory,
+        deleteAllHistory = ::deleteAllHistory,
+        memories = database.memories().observeAll().map { list -> list.map { it.id to it.text } },
+        deleteMemory = { id -> database.memories().delete(id) },
+        backup = BackupService(database.conversations(), database.memories(), settings),
+        files = context.contentResolver,
+        mcp = mcp,
+        toolNames = builtInToolNames,
+        monthTotal = { costTracker.monthTotal() },
+    )
+
+    val t3Http = T3HttpClient(http)
+
+    /** Session ended: close the T3 Code link (watching is per session) and apply history retention. */
+    fun onSessionIdle() {
+        t3?.close()
+        t3 = null
+        cleanHistory()
+    }
+
+
+    /** Deletes conversations older than the retention setting (also at app start). */
+    fun cleanHistory() {
+        background.launch {
+            runCatching {
+                RetentionCleaner(database.conversations(), Clock.systemDefaultZone(), deleteFile = { File(it).delete() })
+                    .clean(settings.current().retention)
+            }
+        }
+    }
+
+    /** "Delete all history" (settings). */
+    fun deleteAllHistory() {
+        background.launch {
+            runCatching { RetentionCleaner(database.conversations(), Clock.systemDefaultZone(), deleteFile = { File(it).delete() }).deleteAll() }
+        }
     }
 
     suspend fun hasGeminiKey(): Boolean = keys.isSet(ApiKeyKind.GEMINI).first()

@@ -244,6 +244,17 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
 - Mic opens immediately on invoke; session ends after 10 s of silence (setting: 5–60 s or never)
   or on dismiss. Timer paused while a tool/agent runs or camera/screen is shared.
 
+### T3 Code (added 2026-12-10 at the user's request)
+- Purple connects natively to the user's own T3 Code server (the coding-agent app running on
+  their NixOS machine, reachable through their Cloudflare tunnel), as a first-class client in
+  `:core:t3`, not through the generic MCP client.
+- Pairing like the official clients (pairing link/token from `t3 pair`); the credential lives in
+  the Keystore-backed key store.
+- Voice tools: list projects and threads with status, read a thread's latest reply (spoken
+  summary, full text in a sheet card), send a message to a thread, start a thread. Sending and
+  starting go through the confirmation gate and need an unlocked phone.
+- During a session, Purple says when a thread the user asked about finishes or needs an answer.
+
 ## Architecture (proposed, follows from the decisions)
 
 Modules (Gradle):
@@ -303,6 +314,7 @@ Session lifecycle details:
 7. **Accessibility agent**: phone control with the confirmation gate and global stop.
 8. **MCP client**: server config, allowlists, dynamic tools.
 9. **Onboarding, settings polish, debug panel, release CI** (GMS-free check, signed tag builds).
+10. **T3 Code**: native client, pairing, thread tools (built right after milestone 3 polish).
 
 ## Open items
 - None. Remaining unknowns are the VERIFY items, answered by milestone 1 (spike).

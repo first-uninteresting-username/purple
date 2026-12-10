@@ -24,6 +24,8 @@ class AndroidAssistantAudio(private val context: Context) : AssistantAudio {
     private val mic = MicRecorder()
     private val player = PcmPlayer()
     private val focusController = AudioFocusController(context)
+    private val router = AudioRouter(context)
+    private var routeJob: Job? = null
     private val micMeter = AmplitudeMeter(MicRecorder.SAMPLE_RATE)
     private val _inputLevel = MutableStateFlow(0f)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -32,10 +34,14 @@ class AndroidAssistantAudio(private val context: Context) : AssistantAudio {
     override val inputLevel: StateFlow<Float> = _inputLevel.asStateFlow()
     override val outputLevel: StateFlow<Float> = player.level
     override val focus: StateFlow<AudioFocusState> = focusController.state
+    override val routeNotices: Flow<String> = router.notices
 
     override fun start() {
         focusController.start()
+        router.start()
+        player.setVoiceCommunication(router.decision.value.voiceCommunicationUsage)
         player.start()
+        routeJob = scope.launch { router.decision.collect { player.setVoiceCommunication(it.voiceCommunicationUsage) } }
         focusJob = scope.launch {
             focusController.state.collect {
                 player.paused = it.outputPaused
@@ -63,7 +69,9 @@ class AndroidAssistantAudio(private val context: Context) : AssistantAudio {
 
     override fun stop() {
         focusJob?.cancel()
+        routeJob?.cancel()
         player.stop()
+        router.stop()
         focusController.stop()
     }
 }

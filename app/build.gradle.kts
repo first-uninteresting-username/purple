@@ -13,7 +13,8 @@ android {
         applicationId = "io.github.first_uninteresting_username.purple"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionName = "0.1.0"
+        // Release CI sets PURPLE_VERSION_NAME from the tag (v1.2.3 → 1.2.3).
+        versionName = System.getenv("PURPLE_VERSION_NAME") ?: "0.1.0"
         // CI sets this so each debug APK installs over the last one (adb install -r).
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
     }
@@ -27,10 +28,21 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // Release key from GitHub secrets (.github/workflows/release.yml writes the keystore to a temp
+        // file); never committed. Without it, release builds stay unsigned.
+        System.getenv("PURPLE_KEYSTORE")?.let { path ->
+            create("release") {
+                storeFile = file(path)
+                storePassword = System.getenv("PURPLE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("PURPLE_KEY_ALIAS")
+                keyPassword = System.getenv("PURPLE_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -57,6 +69,7 @@ dependencies {
     implementation(project(":core:audio"))
     implementation(project(":core:vision"))
     implementation(project(":core:tools"))
+    implementation(project(":core:t3"))
     implementation(project(":core:data"))
     implementation(project(":feature:sheet"))
     implementation(project(":feature:history"))

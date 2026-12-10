@@ -1,0 +1,118 @@
+{
+ "threadId": "2b3748a9-658a-427f-8559-de46588889a7",
+ "title": "Purple verify (delete me)",
+ "updatedAt": "2026-12-10T10:40:01.482Z",
+ "items": [
+  {
+   "position": 0,
+   "visibility": "local",
+   "sourceThreadId": "2b3748a9-658a-427f-8559-de46588889a7",
+   "sourceItemId": "turn-item:message:message%3Athread%3A2b3748a9-658a-427f-8559-de46588889a7%3Aordinal%3A1%3Af2f26c8e-3f15-46f7-958e-cdaddc589a2d",
+   "item": {
+    "id": "turn-item:message:message%3Athread%3A2b3748a9-658a-427f-8559-de46588889a7%3Aordinal%3A1%3Af2f26c8e-3f15-46f7-958e-cdaddc589a2d",
+    "threadId": "2b3748a9-658a-427f-8559-de46588889a7",
+    "runId": "run:thread:2b3748a9-658a-427f-8559-de46588889a7:ordinal:1",
+    "nodeId": "node:run:run%3Athread%3A2b3748a9-658a-427f-8559-de46588889a7%3Aordinal%3A1:root",
+    "providerThreadId": "provider-thread:provider:claudeAgent:native-thread:pending%3Arun%3Athread%3A2b3748a9-658a-427f-8559-de46588889a7%3Aordinal%3A1",
+    "providerTurnId": null,
+    "nativeItemRef": null,
+    "parentItemId": null,
+    "ordinal": 1000001,
+    "status": "completed",
+    "title": null,
+    "startedAt": "2026-12-10T10:39:56.417Z",
+    "completedAt": "2026-12-10T10:39:56.417Z",
+    "updatedAt": "2026-12-10T10:39:56.417Z",
+    "createdBy": "user",
+    "creationSource": "mobile",
+    "type": "user_message",
+    "messageId": "message:thread:2b3748a9-658a-427f-8559-de46588889a7:ordinal:1:f2f26c8e-3f15-46f7-958e-cdaddc589a2d",
+    "inputIntent": "turn_start",
+    "text": "Reply with exactly the word: pong. Do not use any tools.",
+    "attachments": []
+   }
+  },
+  {
+   "position": 1,
+   "visibility": "local",
+   "sourceThreadId": "2b3748a9-658a-427f-8559-de46588889a7",
+   "sourceItemId": "turn-item:provider:claudeAgent:native-item:workspace-preparation%3Arun%3Athread%3A2b3748a9-658a-427f-8559-de46588889a7%3Aordinal%3A1",
+   "item": {
+    "id": "turn-item:provider:claudeAgent:native-item:workspace-preparation%3Arun%3Athread%3A2b3748a9-658a-427f-8559-de46588889a7%3Aordinal%3A1",
+    "threadId": "2b3748a9-658a-427f-8559-de46588889a7",
+    "runId": "run:thread:2b3748a9-658a-427f-8559-de46588889a7:ordinal:1",
+    "nodeId": "node:run:run%3Athread%3A2b3748a9-658a-427f-8559-de46588889a7%3Aordinal%3A1:root",
+    "providerThreadId": "provider-thread:provider:claudeAgent:native-thread:pending%3Arun%3Athread%3A2b3748a9-658a-427f-8559-de46588889a7%3Aordinal%3A1",
+    "providerTurnId": null,
+    "nativeItemRef": null,
+    "parentItemId": null,
+    "ordinal": 1000002,
+    "status": "completed",
+    "title": "Workspace ready",
+    "startedAt": "2026-12-10T10:39:56.417Z",
+    "completedAt": "2026-12-10T10:39:56.637Z",
+    "updatedAt": "2026-12-10T10:39:56.637Z",
+    "type": "command_execution",
+    "input": "Preparing workspace",
+    "output": "Workspace preparation completed.",
+    "exitCode": 0
+   }
+  },
+  {
+   "position": 2,
+   "visibility": "local",
+   "sourceThreadId": "2b3748a9-658a-427f-8559-de46588889a7",
+   "sourceItemId": "turn-item:provider:claudeAgent:native-item:msg_011ChsuJtBY82jTnCa7ANVqE%3Atext%3A0",
+   "item": {
+    "id": "turn-item:provider:claudeAgent:native-item:msg_011ChsuJtBY82jTnCa7ANVqE%3Atext%3A0",
+    "threadId": "2b3748a9-658a-427f-8559-de46588889a7",
+    "runId": "run:thread:2b3748a9-658a-427f-8559-de46588889a7:ordinal:1",
+    "nodeId": "node:provider:claudeAgent:native-item:msg_011ChsuJtBY82jTnCa7ANVqE%3Atext%3A0",
+    "providerThreadId": "provider-thread:provider:claudeAgent:native-thread:pending%3Arun%3Athread%3A2b3748a9-658a-427f-8559-de46588889a7%3Aordinal%3A1",
+    "providerTurnId": "provider-turn:provider:claudeAgent:native-turn:turn%3Arun-attempt%3Arun%3Arun%253Athread%253A2b3748a9-658a-427f-8559-de46588889a7%253Aordinal%253A1%3Aattempt%3A1",
+    "nativeItemRef": {
+     "driver": "claudeAgent",
+     "nativeId": "msg_011ChsuJtBY82jTnCa7ANVqE:text:0",
+     "strength": "strong"
+    },
+    "parentItemId": null,
+    "ordinal": 1000003,
+    "status": "completed",
+    "title": null,
+    "startedAt": "2026-12-10T10:40:01.336Z",
+    "completedAt": "2026-12-10T10:40:01.353Z",
+    "updatedAt": "2026-12-10T10:40:01.353Z",
+    "type": "assistant_message",
+    "messageId": "message:provider:claudeAgent:native-item:msg_011ChsuJtBY82jTnCa7ANVqE%3Atext%3A0",
+    "text": "pong",
+    "streaming": false
+   }
+  },
+  {
+   "position": 3,
+   "visibility": "local",
+   "sourceThreadId": "2b3748a9-658a-427f-8559-de46588889a7",
+   "sourceItemId": "turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253A2b3748a9-658a-427f-8559-de46588889a7%253Aname%253Aroot%3Aname%3A1",
+   "item": {
+    "id": "turn-item:provider:claudeAgent:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253A2b3748a9-658a-427f-8559-de46588889a7%253Aname%253Aroot%3Aname%3A1",
+    "threadId": "2b3748a9-658a-427f-8559-de46588889a7",
+    "runId": "run:thread:2b3748a9-658a-427f-8559-de46588889a7:ordinal:1",
+    "nodeId": "node:run:run%3Athread%3A2b3748a9-658a-427f-8559-de46588889a7%3Aordinal%3A1:root",
+    "providerThreadId": "provider-thread:provider:claudeAgent:native-thread:pending%3Arun%3Athread%3A2b3748a9-658a-427f-8559-de46588889a7%3Aordinal%3A1",
+    "providerTurnId": null,
+    "nativeItemRef": null,
+    "parentItemId": null,
+    "ordinal": 1000004,
+    "status": "completed",
+    "title": null,
+    "startedAt": "2026-12-10T10:40:01.482Z",
+    "completedAt": "2026-12-10T10:40:01.482Z",
+    "updatedAt": "2026-12-10T10:40:01.482Z",
+    "type": "checkpoint",
+    "checkpointId": "checkpoint:scope:checkpoint-scope%3Athread%3A2b3748a9-658a-427f-8559-de46588889a7%3Aname%3Aroot:name:1",
+    "scopeId": "checkpoint-scope:thread:2b3748a9-658a-427f-8559-de46588889a7:name:root",
+    "files": []
+   }
+  }
+ ]
+}

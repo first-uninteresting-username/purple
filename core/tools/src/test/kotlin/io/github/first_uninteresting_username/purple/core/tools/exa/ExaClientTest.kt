@@ -9,6 +9,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Before
@@ -33,6 +34,29 @@ class ExaClientTest {
         val r = server.takeRequest()
         assertThat(r.headers["x-api-key"]).isEqualTo("test-key")
         return Json.parseToJsonElement(r.body!!.utf8()).jsonObject
+    }
+
+    @Test fun `key check sends the candidate key with an empty search body, free`() = runTest {
+        server.enqueue(json(400, """{"error":"Invalid request body","tag":"INVALID_REQUEST_BODY"}"""))
+        assertThat(client.checkKey(" other-key ")).isEqualTo(ExaKeyStatus.Valid)
+        val r = server.takeRequest()
+        assertThat(r.url.encodedPath).isEqualTo("/search")
+        assertThat(r.headers["x-api-key"]).isEqualTo("other-key")
+        assertThat(r.body!!.utf8()).isEqualTo("{}")
+        assertThat(usage).isEmpty()
+    }
+
+    @Test fun `key check maps status codes`() = runTest {
+        mapOf(401 to ExaKeyStatus.Invalid, 403 to ExaKeyStatus.Invalid, 402 to ExaKeyStatus.OutOfCredits,
+            429 to ExaKeyStatus.RateLimited, 500 to ExaKeyStatus.ServerError).forEach { (code, want) ->
+            server.enqueue(json(code, "{}"))
+            assertThat(client.checkKey("k")).isEqualTo(want)
+        }
+    }
+
+    @Test fun `key check reports network failures`() = runTest {
+        val dead = ExaClient(OkHttpClient(), apiKey = { null }, baseUrl = "http://127.0.0.1:1/".toHttpUrl())
+        assertThat(dead.checkKey("k")).isEqualTo(ExaKeyStatus.Network)
     }
 
     @Test fun `lite search sends a minimal body and parses results and cost`() = runTest {

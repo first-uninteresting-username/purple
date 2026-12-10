@@ -150,6 +150,32 @@ class ExaClient(
         return usage.dollars
     }
 
+    /**
+     * Checks [key] for free (docs/verify.md (e) "key check"): `POST /search` with an empty body is
+     * authenticated before it is validated, so a valid key gets 400 INVALID_REQUEST_BODY and a bad
+     * one 401, and nothing is billed. Out of credits (402) may only show on the first real call.
+     */
+    suspend fun checkKey(key: String): ExaKeyStatus = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(baseUrl.resolve("search")!!)
+            .header("x-api-key", key.trim())
+            .post("{}".toRequestBody(jsonType))
+            .build()
+        try {
+            http.newCall(request).await().use { resp ->
+                when (resp.code) {
+                    400, in 200..299 -> ExaKeyStatus.Valid
+                    401, 403 -> ExaKeyStatus.Invalid
+                    402 -> ExaKeyStatus.OutOfCredits
+                    429 -> ExaKeyStatus.RateLimited
+                    else -> ExaKeyStatus.ServerError
+                }
+            }
+        } catch (e: IOException) {
+            ExaKeyStatus.Network
+        }
+    }
+
     private suspend fun postJson(path: String, body: JsonObject): JsonObject = withContext(Dispatchers.IO) {
         execute(request(path, body)).use { resp -> json.parseToJsonElement(resp.body.string()).jsonObject }
     }

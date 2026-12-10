@@ -33,6 +33,7 @@ class SheetUiTest {
         onRetry = { events += "retry" },
         onOpenSource = { events += "open:$it" },
         onTapShape = { events += "tap" },
+        onDismissCard = { events += "dismissCard" },
     )
 
     private fun show(state: SheetUiState) = compose.setContent {
@@ -77,5 +78,12 @@ class SheetUiTest {
         compose.onNodeWithText("Storm news").performClick()
         compose.onNodeWithContentDescription("Searching").performClick()
         assertThat(events).containsExactly("open:https://bbc.co.uk/x", "tap").inOrder()
+    }
+
+    @Test fun `reply card shows the full text and can be closed`() {
+        show(SheetUiState(Presence.Speaking, card = TextCard("Fix the login bug", "Fixed: the token was expired.")))
+        compose.onNodeWithText("Fixed: the token was expired.").assertExists()
+        compose.onNodeWithText("Close").performClick()
+        assertThat(events).containsExactly("dismissCard")
     }
 }

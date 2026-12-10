@@ -9,7 +9,11 @@ import io.github.first_uninteresting_username.purple.feature.sheet.Speaker
  * one speaker join until the speaker changes or the turn ends. Keeps the newest [max] lines for
  * the sheet and the whole transcript for reseeding ("think harder") and history.
  */
-class CaptionLog(private val max: Int = 50) {
+class CaptionLog(
+    private val max: Int = 50,
+    /** A line is finished (speaker changed, turn ended or [finish]): history writes it. */
+    private val onLineDone: (Speaker, String) -> Unit = { _, _ -> },
+) {
     private data class Entry(val id: Long, val speaker: Speaker, val text: StringBuilder, var open: Boolean)
 
     private val entries = mutableListOf<Entry>()
@@ -24,13 +28,22 @@ class CaptionLog(private val max: Int = 50) {
         if (last != null && last.open && last.speaker == speaker) {
             last.text.append(chunk)
         } else {
-            last?.open = false
+            last?.let(::close)
             entries += Entry(nextId++, speaker, StringBuilder(chunk), open = true)
         }
     }
 
     fun endTurn() {
-        entries.lastOrNull()?.open = false
+        entries.lastOrNull()?.let(::close)
+    }
+
+    /** Session over: the open line (if any) is done. */
+    fun finish() = endTurn()
+
+    private fun close(e: Entry) {
+        if (!e.open) return
+        e.open = false
+        e.text.toString().trim().takeIf { it.isNotEmpty() }?.let { onLineDone(e.speaker, it) }
     }
 
     fun history(): List<HistoryTurn> =

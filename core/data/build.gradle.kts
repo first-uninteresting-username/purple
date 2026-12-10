@@ -29,6 +29,7 @@ dependencies {
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
     implementation(libs.datastore.preferences)
+    implementation(libs.kotlinx.serialization.json) // backup file format
 
     testImplementation(libs.junit4)
     testImplementation(libs.truth)

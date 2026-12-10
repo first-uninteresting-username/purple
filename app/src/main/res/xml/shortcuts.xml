@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher long-press shortcuts (PLAN.md "Entry points"). Camera and Screen follow with D7/D8. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="talk"
+        android:enabled="true"
+        android:icon="@drawable/ic_notification"
+        android:shortcutShortLabel="@string/shortcut_talk">
+        <intent
+            android:action="io.github.first_uninteresting_username.purple.TALK"
+            android:targetPackage="io.github.first_uninteresting_username.purple"
+            android:targetClass="io.github.first_uninteresting_username.purple.assistant.TalkActivity" />
+    </shortcut>
+</shortcuts>

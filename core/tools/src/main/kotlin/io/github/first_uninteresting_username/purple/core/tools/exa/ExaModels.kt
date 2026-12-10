@@ -47,6 +47,9 @@ data class ExaPrices(val lite: Double, val auto: Double, val contentsPerPage: Do
     }
 }
 
+/** Result of [ExaClient.checkKey]. */
+enum class ExaKeyStatus { Valid, Invalid, OutOfCredits, RateLimited, ServerError, Network }
+
 enum class ExaFailure { NoKey, InvalidKey, OutOfCredits, RateLimited, BadRequest, Server, Network, AgentFailed }
 
 class ExaException(val failure: ExaFailure, message: String, cause: Throwable? = null) : Exception(message, cause)

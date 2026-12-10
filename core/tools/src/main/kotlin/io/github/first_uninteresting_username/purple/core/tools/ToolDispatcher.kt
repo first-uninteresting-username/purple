@@ -47,7 +47,8 @@ class SessionToolPolicy(@Volatile var skipConfirmations: Boolean = false)
  * → invoke. Every failure becomes an error result for the model; cancellation propagates.
  */
 class ToolDispatcher(
-    private val registry: ToolRegistry,
+    /** Swappable mid-session when the tool set changes (MCP servers, lock state). */
+    @Volatile var registry: ToolRegistry,
     private val confirmer: Confirmer,
     private val unlocker: Unlocker,
     private val lockState: LockStateSource,
@@ -89,7 +90,8 @@ class ToolDispatcher(
     }
 
     private suspend fun askUser(call: ToolCall, spec: ToolSpec, modelAsked: Boolean): ConfirmationDecision {
-        observer.onConfirmationRequested(call.id, "${spec.name} ${JsonObject(call.args - CONFIRM_ARG)}")
+        val args = JsonObject(call.args - CONFIRM_ARG)
+        observer.onConfirmationRequested(call.id, spec.confirmSummary?.invoke(args) ?: "${spec.name} $args")
         try {
             return confirmer.confirm(ConfirmationPrompt(call.id, spec.name, spec.sideEffect, JsonObject(call.args - CONFIRM_ARG), modelAsked))
         } finally {

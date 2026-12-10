@@ -20,6 +20,8 @@ data class ToolSpec(
     val presentation: ToolPresentation = ToolPresentation.General,
     /** How a NON_BLOCKING result is scheduled into the conversation in fast mode. */
     val scheduling: ResultScheduling = ResultScheduling.WhenIdle,
+    /** What the confirm chip says for these args ("Send “…” to Fix login?"); null = tool name + args. */
+    val confirmSummary: ((JsonObject) -> String)? = null,
 )
 
 enum class ToolBehavior { Blocking, NonBlocking }

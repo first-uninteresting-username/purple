@@ -1,60 +1,80 @@
 STATUS: ALL_DONE
 
-# Overnight progress
+# Progress
 
 Handoff file for sequential agent runs (see PLAN.md for the spec). Newest notes at the bottom of
-each section.
+each section. Branch `auto/2026-12-10` continues from `night/2026-12-10` (draft PR #1, all of N1–N14
+done; see the decisions below).
 
 ## Tasks (in order)
-- [x] N1 Scaffold: Gradle Kotlin DSL + version catalog, modules from PLAN.md "Architecture"
-      (`:app`, `:core:live`, `:core:audio`, `:core:vision`, `:core:tools`, `:core:data`,
-      `:feature:sheet`, `:feature:history`, `:feature:settings`, `:feature:onboarding`,
-      `:a11yservice`), applicationId/namespace `io.github.first_uninteresting_username.purple`,
-      minSdk 34, Compose + Material3 1.5.0, GitHub Actions CI (build, unit tests, lint) with a step
-      that fails if any `com.google.android.gms` / `com.google.firebase` artifact is in any
-      dependency graph. Short README pointing to PLAN.md.
-- [x] N2 VERIFY via the real APIs (scripts under `tools/verify/`, results in `docs/verify.md`,
-      keys from ~/purple-night/keys, never printed):
-      (a) can `gemini-4-live` combine Google Search grounding with function tools in one session;
-      (b) can `thinking_level` change mid-session (send_context_update or otherwise) or does it
-      need a reconnect with a resumption handle;
-      (c) does `GET /v1beta/voices` return preview/sample audio;
-      (d) does `googleapis/kotlin-genai` Live connect/stream/tool-call work on the JVM (with
-      `gemini-4-live`), and what it lacks vs the raw protocol;
-      (e) Exa: `lite` search latency, `/contents`, Agent `effort: minimal` latency and returned
-      cost fields.
-- [x] N3 `:core:live` session state machine (PLAN.md "Session state machine") + exhaustive unit tests.
-- [x] N4 `:core:tools`: registry (schema, BLOCKING/NON_BLOCKING, side-effect class, lock-screen
-      allowed, enabled), dispatcher, confirmation gate (per-session override, model-requested
-      confirm), lock-state tool filtering + tests.
-- [x] N5 Exa client + tools quick_search / search / read_url / research (Agent minimal), with
-      MockWebServer tests and per-call cost accounting.
-- [x] N6 `:core:data`: Room schema (conversations, turns, sources, tool calls, usage/cost,
-      memories), DataStore settings, Keystore-backed key store, retention cleanup, cost tracker
-      (Gemini usageMetadata × price table, Exa per call) + tests.
-- [x] N7 `:core:live` LiveSession interface + kotlin-genai implementation (or raw WebSocket if N2
-      says so), setup builder, capability profiles, resumption/GoAway handling, tested against a
-      fake Live WebSocket server.
-- [x] N8 `:feature:sheet` UI: presence shape composable (MaterialShapes + Morph, Soft & calm
-      mapping, expressive springs, subtle amplitude reaction, reduced-motion cross-fade), captions,
-      source cards, FloatingToolbar, confirm chip; Roborazzi screenshot tests per state.
-- [x] N9 `:core:audio`: AudioRecord 16 kHz mono PCM (`VOICE_COMMUNICATION`, AEC/NS/AGC when
-      available), AudioTrack 24 kHz output with a flushable jitter buffer (flush on interrupt),
-      amplitude flow for the shape, audio focus (duck others, stop on calls). Pure logic (buffer,
-      amplitude smoothing, focus decisions) test-first on the JVM; platform glue thin.
-- [x] N10 `:app` session controller: maps `SessionSignal` → `SessionEvent`, runs `ToolDispatcher`
-      on tool calls, feeds `CostTracker`, builds `SheetUiState`, silence timeout (PLAN.md "Overlay &
-      session"), lock-state tool filtering via `send_context_update`. DI wiring (pick one, note it).
-      Unit tests with a fake `LiveSession`.
-- [x] N11 Assistant shell: VoiceInteractionService + VoiceInteractionSessionService (ROLE_ASSISTANT),
-      the sheet hosted in the session window, foreground service (microphone type) with ongoing
-      notification (mute / end), mic permission request. Launcher activity opens a minimal screen.
-- [x] N12 Minimal key + model settings screen (Gemini key, Exa key, Live model, voice) backed by
-      `:core:data`, enough to test on the phone. Full onboarding comes later.
-- [x] N13 CI uploads a debug APK artifact on every PR push (debug-signed, installable with
-      `adb install`). Add a "How to try it on the phone" section to the PR description and README.
-- [x] N14 Wire Exa tools + source cards + cost display end to end through the controller
-      (milestone 3 minus Google grounding, which waits on the user's quota answer).
+Each task: break it into small commits, CI green, tick it. Shared rules are in the run brief.
+
+- [x] D1 M1–3 polish: (a) earcons: synthesized short OGGs per PLAN.md, played by the existing
+      earcon effects (replace the haptic-click stand-in; keep haptics where the plan wants them);
+      (b) voice previews in the settings voice picker (short Live session per voice, cached per
+      voice id, docs/verify.md (c)); (c) Exa key validation in settings (cheapest real call, clear
+      error states); (d) presence shape fidelity: Thinking's wavy edge, Reconnecting's wavy
+      outline as PLAN.md describes (re-record :feature:sheet baselines via the CI workflow);
+      (e) commit the Room schema JSON exported by CI into `core/data/schemas/` and make CI fail
+      when the schema changes without the JSON.
+- [x] D2 T3 Code native connection (PLAN.md "T3 Code"). First research and VERIFY, then build:
+      (a) find out how T3 Code clients talk to the server: this machine runs `t3 serve --host
+      127.0.0.1 --port 3773 --base-dir ~/.t3 ~/Agents` (NixOS-config `modules/t3code`), reachable
+      from the phone through a Cloudflare tunnel (`modules/t3code-tunnel`); `t3 pair` mints
+      pairing tokens; the web/mobile client at app.t3.codes uses the same server. Read the
+      installed package (`readlink -f $(which t3)`, version 0.1.10) and its upstream source.
+      Document protocol, auth/pairing, thread/project/run/message model and push events in
+      `docs/t3code.md`. Verify with a script in `tools/verify/` against the local server, using
+      only a throwaway scratch project/thread you remove afterwards; never print, commit or log
+      pairing tokens, and revoke any token you mint (`t3 auth`). (b) new pure-JVM module
+      `:core:t3`: client (connect, auth, reconnect with backoff, typed requests and push events),
+      tested against a fake server built from recorded traffic. (c) pairing in settings: paste or
+      scan a pairing link, credential in the Keystore-backed key store, connection status.
+      (d) voice tools in `:core:tools`: list projects and threads with status, read a thread's
+      latest reply (short spoken summary + full text in a sheet card), send a message to a thread,
+      start a thread in a project; sending/starting are side-effect tools through the
+      confirmation gate and need an unlocked phone. (e) while a session is open, say when a
+      thread the user asked about finishes or needs an answer.
+- [x] D3 Audio routing & entry points (PLAN.md "Audio & lifecycle", "System integration",
+      "Privacy, persona, entry points, layouts"): Bluetooth (SCO / LE audio) and wired headset
+      routing via AudioManager communication-device APIs, fallback order, route changes
+      mid-session; headset/media button to start, interrupt, end; Quick Settings tile; any other
+      v1 entry points in the plan. Routing decisions test-first on the JVM.
+- [x] D4 M4 history: write conversation, turn, source and tool-call rows from the session
+      controller; attach usage/cost rows to their conversation; retention settings wired to the
+      existing cleanup.
+- [x] D5 M4 history screen in `:feature:history` (adaptive list/detail, captions, sources, cost),
+      reachable from the launcher screen; resume/reference past conversations if the plan says so.
+- [x] D6 M4 memory tools (save/recall/forget on the existing memories table, confirmation and
+      lock-screen rules) and export/import (format per PLAN.md).
+- [x] D7 M5 camera in `:core:vision`: CameraX preview in the sheet, front/back switch, frames to
+      Live at the planned rate/resolution, toolbar Camera button, media-sharing overlay, video cost.
+- [x] D8 M5 screen: one-shot screen (assist data/screenshot from the session where possible),
+      continuous screen sharing via MediaProjection (foreground service type, stop control),
+      toolbar Share screen button, Proactive Video toggle.
+- [x] D9 M6 device actions part 1: timers, alarms, reminders; open apps, links, maps.
+- [x] D10 M6 device actions part 2: calls, SMS, share; media control and the device settings the
+      plan lists. Runtime permissions requested only when a tool first needs them.
+- [x] D11 M7 accessibility agent part 1 in `:a11yservice`: AccessibilityService, compact node-tree
+      serialization for the model, actions (tap, type, scroll, back/home, open app) as tools.
+- [x] D12 M7 part 2: every side-effecting step through the confirmation gate, a global stop that
+      always works (notification + sheet), Acting presence drift toward the target, enable/explain
+      screen in settings.
+- [x] D13 M8 MCP client: Streamable HTTP client (check the current spec and whether an official
+      Kotlin SDK fits; note the choice), server config in settings (URL, auth header in the key
+      store), per-server tool allowlists, dynamic tool registration with side-effect/confirmation
+      defaults, context update when the tool set changes. Tests against a fake MCP server.
+- [x] D14 M9 onboarding in `:feature:onboarding` (keys, permissions, default assistant via
+      Settings.ACTION_VOICE_INPUT_SETTINGS, cost caps), reusing the existing settings pieces.
+- [x] D15 M9 settings polish per PLAN.md and a debug panel (Live events, tool calls, reconnects,
+      costs).
+- [x] D16 M9 release CI: signed tag builds (signing from GitHub secrets, never committed), GMS-free
+      check kept, release notes. Document the secrets the user must add in README.
+
+## Done earlier (night 2026-12-10, PR #1)
+N1 scaffold · N2 API verification · N3 session state machine · N4 tools registry/dispatcher/gate ·
+N5 Exa client + tools · N6 data layer · N7 LiveSession (kotlin-genai) · N8 sheet UI · N9 audio ·
+N10 session controller · N11 assistant shell · N12 settings · N13 debug APK in CI · N14 Exa end to end.
 
 ## Decisions made overnight
 - N1: compileSdk 37 minor 1 (`compileSdk { version = release(37) { minorApiLevel = 1 } }`): Compose
@@ -137,17 +157,139 @@ each section.
   Gemini + Exa spend ("$0.004 this conversation", new optional `SheetUiState.cost`). Sources open
   in a Custom Tab, falling back to ACTION_VIEW. Google grounding stays off (open question).
 
+## Decisions (auto run 1, 2026-12-10)
+- D1a: earcons are synthesized by `tools/earcons/make_earcons.py` (+ `make_earcons.sh`, ffmpeg from
+  nixpkgs) into `app/src/main/res/raw/earcon_*.ogg` (Vorbis, 48 kHz mono, peak -18 dBFS, ~200 ms:
+  E5→A5 listen start, A5→E5 session end, double 1.4 kHz tick confirm, 330→220 Hz glide error).
+  Played with SoundPool on USAGE_ASSISTANT / CONTENT_TYPE_SONIFICATION. `EarconPolicy`: silent when
+  the setting is off, ringer is vibrate/silent, or a call is ringing/active (audio mode); volume 0.4
+  while the model speaks ("ducked under speech"), else 1.0. The haptic click still fires with every
+  earcon; haptic tick on tool start unchanged.
+- D1b: voice previews: `VoicePreviewer` (`:core:live`) opens a Live session in the voice (no tools,
+  no transcription, no compression), sends "Hi, I'm Purple. How can I help?", collects PCM until
+  turnComplete (20 s timeout), caches it in `cacheDir/voice-previews/<voice id>.pcm`. Played with a
+  static AudioTrack (`ClipPlayer`). "Play" button per voice in the picker; selecting stays separate.
+- D1c: Exa key check is free: `POST /search {}` is authenticated before validation (valid key →
+  400, bad key → 401), verified by `tools/verify/f_exa_key_check.py` (docs/verify.md (e)). Out of
+  credits (402) may only show on the first real search.
+- D1d: Thinking = wavy edge (16 waves, 3.5% radial, travelling) on the spinning clover;
+  Reconnecting = wavy outline (10 waves, 4%) travelling around the circle. Radial displacement of
+  the morph path resampled at 240 points (`PresenceMotionSpec.wavy`). Acting's "drift toward the
+  target" still waits for target coordinates (D12). Baselines re-recorded on CI.
+- D1e: CI uploads `room-schemas` and fails if `core/data/schemas/` differs from the committed JSON
+  (skipped on screenshot-recording runs). Schema v1 JSON committed.
+- D2: T3 Code protocol verified and documented in `docs/t3code.md`. Purple pairs like the official
+  clients: pairing link (`…/pair#token=` or `t3code://pair?pairingUrl=`) → `POST /oauth/token`
+  token exchange (scopes orchestration:read + operate only) → 30-day bearer in the Keystore store
+  (`ApiKeyKind.T3_CREDENTIAL`, JSON with origin/token/expiry/server label). Reads use REST
+  (`/api/orchestration/shell`, `/threads/{id}/transcript`), writes and push use the `/ws` Effect
+  RPC socket (`launchThread`, `dispatchCommand message.dispatch queue_after_active`,
+  `subscribeShell`). `/mcp` is not usable for paired clients (MCP-OAuth sessions only).
+- D2: New threads copy the project's default model, else the newest thread's model + runtime mode
+  (so they run like the user's own threads); title = first line of the request (≤60 chars).
+- D2: T3 list/read tools are allowed on the lock screen (PLAN.md only requires unlock for sending
+  and starting); send/start confirm (with a readable summary) and need unlock.
+- D2: "needs an answer" = `pendingRuntimeRequest` with `blocking != false` (status `waiting` also
+  appears at the end of every normal turn). Notices are only for threads the user read, messaged
+  or started in this session; the `/ws` link is opened lazily and closed when the session ends.
+  Announcements go to the model as a "[Purple system note]" text so it says them in its own
+  words, and show as the sheet notice. QR scanning is not built (paste the link; the camera
+  arrives with D7). "Forget this server" only deletes the local credential (revoking needs
+  `access:write`, which Purple deliberately doesn't ask for).
+- D2 tests: `:core:t3` (pure JVM) replays a recorded, sanitized session (`thread_round_trip.jsonl`
+  from `tools/verify/t3_b_thread.py` + `t3_make_fixtures.py`: the user's real projects/threads are
+  replaced by synthetic ones because the repo is public).
+
+- D3: routing order wired/USB headset > LE audio headset > BT SCO > hearing aid > speaker
+  (`AudioRouting`, never the earpiece). Bluetooth routes use `setCommunicationDevice` (mic follows)
+  and the model voice switches to USAGE_VOICE_COMMUNICATION (track rebuilt, buffer kept); wired
+  and speaker use the platform default + USAGE_ASSISTANT. Purple does not set MODE_IN_COMMUNICATION
+  (the focus policy treats that mode as "someone else's call"). Route changes mid-session show as
+  the sheet notice ("Audio moved to Buds").
+- D3: headset/media button during a session (MediaSession, active only while the session runs):
+  press while the model speaks/thinks = interrupt, while listening = end, never answers a pending
+  confirmation. Long press / car voice button = system `VOICE_COMMAND` → `TalkActivity` starts a
+  session (also used by the QS tile, the "Talk" launcher shortcut and the text share target; shows
+  over the lock screen). Shared text/links are sent as the first message once connected.
+- D4: `ConversationRecorder` writes on one ordered queue; the conversation row is created with the
+  first recorded thing (sessions that never connected leave nothing). Turns = finished caption
+  lines; title = first user line (≤60 chars); sources deduped; tool calls OK/ERROR/DECLINED/
+  CANCELLED with results (≤20k chars); usage rows carry the conversation id once it exists.
+  Retention cleanup runs at app start, after each session and when the setting changes; settings
+  has the retention choice and "Delete all history…".
+
+- D5: history screen in `:feature:history`: FTS prefix search (`eiffel tow` → `eiffel* tow*`, 200 ms
+  debounce), list/detail side by side at ≥840 dp, one pane on phones; detail shows both sides,
+  sources (Custom Tab), Gemini/Exa cost split, tool-call count, delete. No "resume a past
+  conversation" (the plan doesn't ask for it). Reached from the launcher ("History").
+- D6: memory tools `remember` (Creates → confirm), `forget` (Deletes → confirm; by words or id),
+  `list_memories`; all need unlock (memory is personal). Memory list with "Forget" in settings.
+  Backup file: `PURPLEB1` ‖ salt ‖ PBKDF2-HMAC-SHA256 iterations (600k) ‖ IV ‖ AES-256-GCM(gzip
+  JSON v1) with the header as AAD; settings + memories + history (no keys, no T3 pairing, no
+  thumbnails). Import merges (settings replaced, memories/conversations deduplicated). Passphrase
+  ≥ 8 characters to export.
+- D7: CameraX 1.7.0 (`camera-compose` `CameraXViewfinder`), bound to the window lifecycle (stops in
+  the background as Android requires; no camera FGS type). Frames: RGBA analysis at ~720p →
+  `FrameGate` (≤1 fps, skip frames whose 16×16 luma signature changed <2%, keep-alive every 10 s)
+  → JPEG q70, longer side ≤768 px. Camera permission asked on first use via `PermissionActivity`.
+  Layout simplified: viewfinder (55% height) above a small shape + captions instead of the shape
+  overlaid on the viewfinder.
+- D8: one-shot screen = assist text (AssistStructure, flattened ≤6000 chars) + screenshot captured in
+  `onHandleAssist/onHandleScreenshot`, kept in memory for the session only, sent only through the
+  `view_screen` tool (unlock needed), which marks "Screen shared". Continuous sharing: consent each
+  time (`ScreenShareActivity`), the session service switches to `microphone|mediaProjection`, a
+  ≤768 px virtual display feeds the same FrameGate; stop from the toolbar, the notification or
+  the system. Proactive Video: chip in the sheet while camera/screen is shared; applied by
+  reconnecting with the resumption handle and the new setup flag (unverified that the server
+  accepts that change on resume: manual check).
+- D9: timers/alarms via AlarmClock intents (skip UI), allowed on the lock screen and NOT confirmed
+  (the user just said it; easy to undo) — a deliberate reading of "creates asks". Reminders:
+  within 24 h a labelled alarm, later a prefilled calendar insert (user saves; needs unlock,
+  confirms). open_app (launcher query, unique fuzzy match), open_url (https only, Custom Tab),
+  navigate (`geo:0,0?q=`, any maps app).
+- D10: find_contact / call (Calls → confirm; CALL_PHONE asked on first use, dialer fallback) /
+  draft_message (SMS composer; the user sends) / share_to_app (share sheet or named app) /
+  media_control (media key events) / set_volume / flashlight / do_not_disturb (opens policy
+  access settings when not granted) / settings_panel. Contacts not found = "not visible to Purple"
+  (Contact Scopes). Media, volume, flashlight work locked; the rest need unlock.
+- D11/D12: `:a11yservice` (`PurpleAccessibilityService`, exported=false, no event handling; reads
+  and acts only when a tool asks). Tree → compact text `[id] Role "label" (actions)`, layout
+  containers skipped, ≤250 lines; ids map to the snapshot's node infos. Tools: read_screen, tap,
+  tap_confirmed (Sends → confirm; plain `tap` refuses labels like send/pay/delete/call/share/
+  post/buy…), type_text, scroll, phone_action (back/home/recents/notifications/quick settings).
+  Every agent tool needs unlock. Global stop: red "Stop phone control" button in the sheet once
+  the agent acted (and while Acting) + notification action; after Stop every agent tool refuses
+  for the rest of the session and the model is told. Acting presence drifts up to 24 dp toward
+  the node being acted on. Settings section explains + opens Accessibility / App info.
+- D13: own MCP client on OkHttp (not the Kotlin SDK: it would add Ktor as a second HTTP stack for
+  four calls). Initialize with 2025-11-25 (+ `Mcp-Session-Id`), stateless 2026-07-28 fallback
+  when the server has no `initialize`; `MCP-Protocol-Version` header + `_meta` version on every
+  request; JSON or SSE responses. Tools named `mcp_<server>_<tool>` (≤64), JSON Schema reduced to
+  Gemini's subset; readOnlyHint → silent, destructiveHint → Deletes, else Sends (confirm); all
+  need unlock. Per-server allowlist (null = all tools); auth header (bare token → "Bearer …") in
+  the encrypted key store (`ApiKeyStore.setNamed`). Tools load at session start (5 s per server,
+  failing servers skipped); editing servers mid-session rebuilds the tool set and sends a context
+  update. No listening for `tools/list_changed`.
+- D14: onboarding checklist (`:feature:onboarding`) on first run (`onboardingDone` false) and from
+  "Setup checklist" on the home screen. Required: working Gemini key + microphone; everything else
+  optional. "Assistant gesture" can't be detected, so the user ticks "It's on".
+- D15: settings: language hint, thinking default, silence timeout (5/10/20/30/60 s/never),
+  confirmations on/off (off = `SessionToolPolicy.skipConfirmations`; the model can still force a
+  prompt), lock-screen scope (everything needs unlock = tools wrapped with lockScreenAllowed false),
+  earcons, custom instructions, monthly total + cap, per-tool toggles, Google grounding shown as
+  off (open question). Debug panel: in-memory ring buffer (300) of Live events, tool calls with
+  latency, usage tokens, reconnects, errors, costs; never persisted.
+- D16: `.github/workflows/release.yml` on `v*` tags (GMS check, tests, signed `assembleRelease`
+  from secrets `PURPLE_KEYSTORE_BASE64`, `PURPLE_KEYSTORE_PASSWORD`, `PURPLE_KEY_ALIAS`,
+  `PURPLE_KEY_PASSWORD`, GitHub release with generated notes + sha256). Not dispatchable until it
+  is on `main`; CI builds the minified release APK unsigned on every run instead. README documents
+  the secrets.
+
 ## Stubbed / not started (outside N1–N14)
-- Empty modules: `:core:vision`, `:a11yservice`, `:feature:history`, `:feature:onboarding`.
-- No history yet: sessions write usage/cost rows (conversation id null) but no conversation,
-  turn or source rows; the sheet shows a running per-session cost instead.
-- Earcons (synthesized OGGs) not built: earcon effects are a haptic click for now.
-- Audio routing (BT SCO / LE audio / wired), headset button and QS tile entry points not built.
-- Camera, screen sharing, Proactive Video, device tools (timers, calls, SMS…), memory tools,
-  accessibility agent, MCP client: not started. Toolbar Camera / Share screen buttons do nothing.
-- Voice previews, Exa key validation, full onboarding, history screen, debug panel: not started.
+- Launcher shortcuts "Camera" and "Screen" (PLAN.md entry points) are not added; only "Talk".
+- Share target takes text/links only (images would need a vision path into the first turn).
+- QR scanning for T3 pairing (paste the link).
 - `AndroidKeystoreCipher` is only exercised on a device (JVM tests use a software AES-GCM cipher).
-- Room schema JSON is not committed (exported only during CI builds).
 
 ## Needs a manual check on the phone (no device overnight)
 - Install the CI debug APK; Settings → Gemini key → "Key works", model + voice lists load.
@@ -164,6 +306,33 @@ each section.
 - Exa: "search the web for …" shows source cards; tapping opens a Custom Tab in Vanadium; the
   sheet shows "$0.00x this conversation".
 - Reboot persistence of the assistant role and mic permission (GrapheneOS).
+- Earcons: audible on the assistant stream at a sensible level, silent on vibrate/silent and in a
+  call, quieter while the model talks. Voice "Play" previews in settings (first tap ~3 s, then
+  cached). Exa key status after saving.
+- T3 Code: Settings → paste a `t3 pair` link (through the Cloudflare tunnel URL) → "Paired with
+  nisha · Connected · N projects". By voice: "what are my T3 threads doing", "read the latest reply
+  in <thread>" (card in the sheet), "tell <thread> to …" (confirm chip), "start a thread in <project>
+  to …"; stay in the session and hear "<thread> finished". Check the `/ws` upgrade works through the
+  Cloudflare tunnel (wss).
+- Audio routing: BT headset (SCO and LE audio) mic + speaker, wired headset, switching mid-session
+  ("Audio moved to …"), music ducking still fine on the voice-communication usage. Headset button:
+  press interrupts / ends; long-press or car voice button starts Purple (VOICE_COMMAND).
+- QS tile, "Talk" shortcut, sharing a link into "Ask Purple".
+- History: a conversation appears after a session with turns, sources, cost; search; retention.
+- Memory: "remember that I prefer metric" → confirm chip → in settings; new session knows it.
+  Backup export → import on a fresh install.
+- Camera: viewfinder, front/back, the model describes what it sees; camera stops when Purple goes
+  to the background. Share screen: consent dialog, model sees the screen, Stop from notification.
+  view_screen after invoking over an app (needs "Use text from screen"/"Use screenshot" on in the
+  assistant settings). Proactive Video toggle (check the reconnect accepts it).
+- Device tools: timers/alarms in the GrapheneOS Clock, calendar reminder, open apps, maps (geo:)
+  with Organic Maps or similar, calls (CALL_PHONE prompt), SMS draft, share to Signal, media keys,
+  volume, flashlight, DND access flow, Wi-Fi/BT panels. Activity launches while the sheet is
+  hidden may be blocked by background-activity-start rules.
+- Phone control: enable via restricted settings + Accessibility; "open Signal and tell Ana I'm
+  late" → taps without asking, Send asks; Stop button works mid-task.
+- MCP: add a server with a token, tools list/allowlist, a read tool runs silently, a write tool asks.
+- Onboarding on a fresh install; settings toggles take effect next session.
 
 ## Questions for the user
 - The Gemini key's project has no Google Search grounding quota (Live closes with 1011 "exceeded
@@ -176,6 +345,9 @@ each section.
   text; audio nuance and earlier tool results only as transcript). OK?
 
 ## Run log
+- Auto run 1 (2026-12-10 11:29): opened draft PR #2; D1–D16 built, each pushed and checked on CI
+  (two transient Gradle plugin-portal failures on CI were re-runs). Release workflow can only be
+  dispatched once merged to main.
 - Run 1 (2026-12-09 ~23:00): wrote the N1 scaffold but hit an API rate limit before committing.
 - Run 2 (2026-12-10 00:13): committed N1 scaffold, fixed compileSdk 37.1 + wrapper jar, CI green.
   N2 verify scripts + docs/verify.md done. N3–N8 done, each green on CI (GitHub Actions is the
