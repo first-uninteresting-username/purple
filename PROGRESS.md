@@ -1,5 +1,3 @@
-STATUS: ALL_DONE
-
 # Overnight progress
 
 Handoff file for sequential agent runs (see PLAN.md for the spec). Newest notes at the bottom of
@@ -38,6 +36,23 @@ each section.
 - [x] N8 `:feature:sheet` UI: presence shape composable (MaterialShapes + Morph, Soft & calm
       mapping, expressive springs, subtle amplitude reaction, reduced-motion cross-fade), captions,
       source cards, FloatingToolbar, confirm chip; Roborazzi screenshot tests per state.
+- [ ] N9 `:core:audio`: AudioRecord 16 kHz mono PCM (`VOICE_COMMUNICATION`, AEC/NS/AGC when
+      available), AudioTrack 24 kHz output with a flushable jitter buffer (flush on interrupt),
+      amplitude flow for the shape, audio focus (duck others, stop on calls). Pure logic (buffer,
+      amplitude smoothing, focus decisions) test-first on the JVM; platform glue thin.
+- [ ] N10 `:app` session controller: maps `SessionSignal` → `SessionEvent`, runs `ToolDispatcher`
+      on tool calls, feeds `CostTracker`, builds `SheetUiState`, silence timeout (PLAN.md "Overlay &
+      session"), lock-state tool filtering via `send_context_update`. DI wiring (pick one, note it).
+      Unit tests with a fake `LiveSession`.
+- [ ] N11 Assistant shell: VoiceInteractionService + VoiceInteractionSessionService (ROLE_ASSISTANT),
+      the sheet hosted in the session window, foreground service (microphone type) with ongoing
+      notification (mute / end), mic permission request. Launcher activity opens a minimal screen.
+- [ ] N12 Minimal key + model settings screen (Gemini key, Exa key, Live model, voice) backed by
+      `:core:data`, enough to test on the phone. Full onboarding comes later.
+- [ ] N13 CI uploads a debug APK artifact on every PR push (debug-signed, installable with
+      `adb install`). Add a "How to try it on the phone" section to the PR description and README.
+- [ ] N14 Wire Exa tools + source cards + cost display end to end through the controller
+      (milestone 3 minus Google grounding, which waits on the user's quota answer).
 
 ## Decisions made overnight
 - N1: compileSdk 37 minor 1 (`compileSdk { version = release(37) { minorApiLevel = 1 } }`): Compose
