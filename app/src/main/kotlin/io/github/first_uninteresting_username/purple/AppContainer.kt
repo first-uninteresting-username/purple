@@ -1,0 +1,115 @@
+package io.github.first_uninteresting_username.purple
+
+import android.app.KeyguardManager
+import android.content.Context
+import androidx.datastore.preferences.preferencesDataStore
+import io.github.first_uninteresting_username.purple.core.audio.device.AndroidAssistantAudio
+import io.github.first_uninteresting_username.purple.core.data.cost.CostTracker
+import io.github.first_uninteresting_username.purple.core.data.db.PurpleDatabase
+import io.github.first_uninteresting_username.purple.core.data.keys.AndroidKeystoreCipher
+import io.github.first_uninteresting_username.purple.core.data.keys.ApiKeyKind
+import io.github.first_uninteresting_username.purple.core.data.keys.ApiKeyStore
+import io.github.first_uninteresting_username.purple.core.data.settings.SettingsRepository
+import io.github.first_uninteresting_username.purple.core.data.settings.ThinkingDefault
+import io.github.first_uninteresting_username.purple.core.live.session.GenAiLiveConnector
+import io.github.first_uninteresting_username.purple.core.live.session.SetupInput
+import io.github.first_uninteresting_username.purple.core.live.session.ThinkingLevel
+import io.github.first_uninteresting_username.purple.core.live.state.ErrorReason
+import io.github.first_uninteresting_username.purple.core.live.state.SessionEffect
+import io.github.first_uninteresting_username.purple.core.tools.ToolRegistry
+import io.github.first_uninteresting_username.purple.core.tools.Unlocker
+import io.github.first_uninteresting_username.purple.core.tools.exa.ExaClient
+import io.github.first_uninteresting_username.purple.core.tools.exa.ExaSource
+import io.github.first_uninteresting_username.purple.core.tools.exa.ExaTools
+import io.github.first_uninteresting_username.purple.core.tools.exa.ExaUsage
+import io.github.first_uninteresting_username.purple.session.SessionConfig
+import io.github.first_uninteresting_username.purple.session.SessionController
+import io.github.first_uninteresting_username.purple.session.SessionMessages
+import io.github.first_uninteresting_username.purple.session.SessionSetupException
+import java.time.Clock
+import java.time.ZonedDateTime
+import java.util.Locale
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
+import okhttp3.OkHttpClient
+
+private val Context.settingsStore by preferencesDataStore("settings")
+private val Context.keyStore by preferencesDataStore("api_keys")
+
+/**
+ * Manual dependency injection: one container per process, owned by [PurpleApp]. Chosen over
+ * Hilt/Koin to keep the dependency graph small and auditable (GrapheneOS, no reflection DI).
+ */
+class AppContainer(private val context: Context) {
+    val settings = SettingsRepository(context.settingsStore)
+    val keys = ApiKeyStore(context.keyStore, AndroidKeystoreCipher())
+    val database: PurpleDatabase by lazy { PurpleDatabase.create(context) }
+    val costTracker: CostTracker by lazy {
+        CostTracker(database.usage(), Clock.systemDefaultZone(), monthlyCapUsd = { monthlyCap })
+    }
+    private val http = OkHttpClient()
+    private val keyguard = context.getSystemService(KeyguardManager::class.java)
+
+    @Volatile private var geminiKey: String? = null
+    @Volatile private var exaKey: String? = null
+    @Volatile private var monthlyCap: Double? = null
+
+    /** Called by [SessionController] for each session; also refreshes cached keys. */
+    private suspend fun sessionConfig(exa: ExaTools): SessionConfig {
+        val s = settings.current()
+        geminiKey = keys.get(ApiKeyKind.GEMINI)
+        exaKey = keys.get(ApiKeyKind.EXA)
+        monthlyCap = s.monthlyCapUsd
+        if (geminiKey.isNullOrBlank()) throw SessionSetupException(ErrorReason.InvalidKey, SessionMessages.NO_GEMINI_KEY)
+        val tools = if (exaKey.isNullOrBlank()) emptyList() else exa.all
+        val registry = ToolRegistry(tools).withEnabled(s.disabledTools.associateWith { false })
+        return SessionConfig(
+            input = SetupInput(
+                model = s.liveModel,
+                voice = s.voice,
+                languageCode = s.language,
+                thinking = when (s.thinkingDefault) {
+                    ThinkingDefault.MINIMAL -> null
+                    ThinkingDefault.LOW -> ThinkingLevel.LOW
+                    ThinkingDefault.MEDIUM -> ThinkingLevel.MEDIUM
+                },
+                memories = database.memories().all().map { it.text },
+                now = ZonedDateTime.now(),
+                locale = Locale.getDefault(),
+                customInstructions = s.customInstructions,
+                registry = registry,
+                locked = keyguard.isKeyguardLocked,
+                googleGrounding = false, // Off until grounding + functions is verified (PROGRESS.md questions).
+                proactiveVideo = s.proactiveVideoDefault,
+            ),
+            silenceTimeout = s.silenceTimeoutSec?.seconds,
+        )
+    }
+
+    /**
+     * A controller for one assistant window. [unlocker] asks the keyguard to dismiss (needs the
+     * session's window); [effects] plays earcons/haptics.
+     */
+    fun newSessionController(
+        scope: CoroutineScope,
+        unlocker: Unlocker,
+        effects: (SessionEffect) -> Unit,
+        onSources: (List<ExaSource>) -> Unit = {},
+        onExaUsage: (ExaUsage) -> Unit = {},
+    ): SessionController {
+        val exa = ExaTools(ExaClient(http, apiKey = { exaKey }, onUsage = onExaUsage), onSources = onSources)
+        return SessionController(
+            scope = scope,
+            connector = GenAiLiveConnector(apiKey = { geminiKey }),
+            audio = AndroidAssistantAudio(context),
+            config = { sessionConfig(exa) },
+            costTracker = costTracker,
+            lockState = { keyguard.isKeyguardLocked },
+            unlocker = unlocker,
+            effects = effects,
+        )
+    }
+
+    suspend fun hasGeminiKey(): Boolean = keys.isSet(ApiKeyKind.GEMINI).first()
+}

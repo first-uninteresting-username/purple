@@ -1,0 +1,411 @@
+package io.github.first_uninteresting_username.purple.session
+
+import io.github.first_uninteresting_username.purple.core.audio.AssistantAudio
+import io.github.first_uninteresting_username.purple.core.data.cost.CapCrossing
+import io.github.first_uninteresting_username.purple.core.data.cost.CostTracker
+import io.github.first_uninteresting_username.purple.core.data.cost.GeminiUsageSample
+import io.github.first_uninteresting_username.purple.core.data.cost.Modality
+import io.github.first_uninteresting_username.purple.core.live.session.CapabilityProfile
+import io.github.first_uninteresting_username.purple.core.live.session.LiveConnector
+import io.github.first_uninteresting_username.purple.core.live.session.LiveEvent
+import io.github.first_uninteresting_username.purple.core.live.session.LiveUsage
+import io.github.first_uninteresting_username.purple.core.live.session.ReconnectCause
+import io.github.first_uninteresting_username.purple.core.live.session.ResilientLiveSession
+import io.github.first_uninteresting_username.purple.core.live.session.SessionSignal
+import io.github.first_uninteresting_username.purple.core.live.session.SetupBuilder
+import io.github.first_uninteresting_username.purple.core.live.session.SetupInput
+import io.github.first_uninteresting_username.purple.core.live.session.ThinkingLevel
+import io.github.first_uninteresting_username.purple.core.live.state.ConfirmationRequest
+import io.github.first_uninteresting_username.purple.core.live.state.EndCause
+import io.github.first_uninteresting_username.purple.core.live.state.ErrorReason
+import io.github.first_uninteresting_username.purple.core.live.state.InterruptCause
+import io.github.first_uninteresting_username.purple.core.live.state.Phase
+import io.github.first_uninteresting_username.purple.core.live.state.SessionEffect
+import io.github.first_uninteresting_username.purple.core.live.state.SessionEvent
+import io.github.first_uninteresting_username.purple.core.live.state.SessionState
+import io.github.first_uninteresting_username.purple.core.live.state.SessionStateMachine
+import io.github.first_uninteresting_username.purple.core.live.state.ToolActivity
+import io.github.first_uninteresting_username.purple.core.tools.ConfirmationDecision
+import io.github.first_uninteresting_username.purple.core.tools.Confirmer
+import io.github.first_uninteresting_username.purple.core.tools.LockStateSource
+import io.github.first_uninteresting_username.purple.core.tools.ToolCall
+import io.github.first_uninteresting_username.purple.core.tools.ToolDispatcher
+import io.github.first_uninteresting_username.purple.core.tools.ToolObserver
+import io.github.first_uninteresting_username.purple.core.tools.ToolPresentation
+import io.github.first_uninteresting_username.purple.core.tools.Unlocker
+import io.github.first_uninteresting_username.purple.feature.sheet.CaptionLine
+import io.github.first_uninteresting_username.purple.feature.sheet.SheetUiState
+import io.github.first_uninteresting_username.purple.feature.sheet.SourceCard
+import io.github.first_uninteresting_username.purple.feature.sheet.Speaker
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** What a session is opened with; [silenceTimeout] null = never end on silence. */
+data class SessionConfig(val input: SetupInput, val silenceTimeout: Duration?)
+
+/** Thrown by the config provider when the session can't start (no key…); shown as the error. */
+class SessionSetupException(val reason: ErrorReason, message: String) : Exception(message)
+
+/**
+ * Runs one assistant session at a time (PLAN.md "Session state machine", "Overlay & session"):
+ * Live signals → [SessionEvent]s for the [SessionStateMachine]; tool calls → [ToolDispatcher] →
+ * tool responses; usage → [CostTracker]; mic → Live; model audio → speaker; silence timeout;
+ * lock-state tool filtering via `contextUpdate`. [ui] is everything the sheet renders.
+ * [effects] performs earcons and haptics (the shell owns sound/vibration).
+ */
+class SessionController(
+    private val scope: CoroutineScope,
+    private val connector: LiveConnector,
+    private val audio: AssistantAudio,
+    private val config: suspend () -> SessionConfig,
+    private val costTracker: CostTracker?,
+    private val lockState: LockStateSource,
+    private val unlocker: Unlocker,
+    private val effects: (SessionEffect) -> Unit = {},
+    private val retryDelays: List<Duration> = listOf(500.milliseconds, 1.seconds, 2.seconds, 4.seconds),
+) {
+    private data class Extras(
+        val captions: List<CaptionLine> = emptyList(),
+        val notice: String? = null,
+        val errorDetail: String? = null,
+        val muted: Boolean = false,
+        val thinkingHarder: Boolean = false,
+        val sources: List<SourceCard> = emptyList(),
+    )
+
+    private val machine = SessionStateMachine()
+    val state: StateFlow<SessionState> = machine.state
+    private val extras = MutableStateFlow(Extras())
+
+    val ui: StateFlow<SheetUiState> = combine(machine.state, extras, ::toUi)
+        .stateIn(scope, SharingStarted.Eagerly, toUi(machine.state.value, extras.value))
+
+    val inputLevel get() = audio.inputLevel
+    val outputLevel get() = audio.outputLevel
+
+    @Volatile private var live: ResilientLiveSession? = null
+    @Volatile private var current: SessionConfig? = null
+    @Volatile private var locked = false
+    @Volatile private var thinking: ThinkingLevel? = null
+    @Volatile private var connectedOnce = false
+    private var captions = CaptionLog()
+    private var sessionJob: Job? = null
+    private val toolJobs = ConcurrentHashMap<String, Job>()
+    private val confirmations = ConcurrentHashMap<String, CompletableDeferred<ConfirmationDecision>>()
+
+    /** Invoke: connect and listen. Ignored while a session is running. */
+    fun start() {
+        val p = state.value.phase
+        if (p != Phase.Idle && p !is Phase.Error) return
+        val previous = sessionJob
+        dispatch(SessionEvent.Start)
+        extras.value = Extras()
+        captions = CaptionLog()
+        connectedOnce = false
+        sessionJob = scope.launch {
+            previous?.join()
+            runSession()
+        }
+    }
+
+    fun end() = dispatch(SessionEvent.EndRequested(EndCause.User))
+
+    fun retry() {
+        if (state.value.phase !is Phase.Error) return
+        start()
+    }
+
+    fun tapShape() = dispatch(SessionEvent.TapInterrupt)
+
+    fun setMuted(muted: Boolean) = extras.update { it.copy(muted = muted) }
+
+    fun resolveConfirmation(decision: ConfirmationDecision) {
+        val id = state.value.confirmation?.callId ?: return
+        confirmations.remove(id)?.complete(decision)
+    }
+
+    /** "Think harder": LOW for the rest of the session; off returns to the configured default. */
+    fun thinkHarder(on: Boolean) {
+        val session = live ?: return
+        val cfg = current ?: return
+        val profile = CapabilityProfile.forModel(cfg.input.model)
+        val level = if (on) ThinkingLevel.LOW else cfg.input.thinking
+        if (!profile.supportsThinking(level)) return
+        thinking = level
+        val tools = SetupBuilder.tools(cfg.input.registry, locked, level, cfg.input.googleGrounding, profile)
+        session.changeThinking(level, tools) { captions.history() }
+        extras.update { it.copy(thinkingHarder = on) }
+    }
+
+    /** Keyguard shown/dismissed mid-session: swap to the tool set allowed in that state. */
+    fun onLockChanged(nowLocked: Boolean) {
+        if (nowLocked == locked) return
+        locked = nowLocked
+        val session = live ?: return
+        val cfg = current ?: return
+        val input = cfg.input.copy(locked = nowLocked)
+        val profile = CapabilityProfile.forModel(input.model)
+        val tools = SetupBuilder.tools(input.registry, nowLocked, thinking, input.googleGrounding, profile)
+        scope.launch { session.updateContext(SetupBuilder.systemInstruction(input), tools, supported = profile.contextUpdate) }
+    }
+
+    private suspend fun runSession() {
+        val cfg = try {
+            config()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SessionSetupException) {
+            fail(e.reason, e.message); return
+        } catch (e: Exception) {
+            fail(ErrorReason.Unknown, e.message); return
+        }
+        current = cfg
+        locked = cfg.input.locked
+        thinking = cfg.input.thinking
+        try {
+            coroutineScope {
+                val session = ResilientLiveSession(connector, SetupBuilder.build(cfg.input), this, retryDelays)
+                live = session
+                val dispatcher = ToolDispatcher(
+                    registry = cfg.input.registry,
+                    confirmer = confirmer,
+                    unlocker = unlocker,
+                    lockState = lockState,
+                    observer = toolObserver,
+                    caps = { CapabilityProfile.forModel(cfg.input.model).toolCaps(thinking) },
+                )
+                audio.start()
+                session.start()
+                launch { micLoop(session) }
+                launch { silenceWatch(cfg.silenceTimeout) }
+                launch { audio.focus.collect { if (it.endSession) end() } }
+                launch { closeWhenEnding(session) }
+                session.signals.collect { onSignal(it, session, dispatcher, cfg) }
+                coroutineContext.cancelChildren()
+            }
+        } finally {
+            toolJobs.values.forEach { it.cancel() }
+            toolJobs.clear()
+            confirmations.values.forEach { it.complete(ConfirmationDecision.Denied) }
+            confirmations.clear()
+            live = null
+            audio.stop()
+        }
+    }
+
+    private suspend fun micLoop(session: ResilientLiveSession) {
+        val preRoll = ArrayDeque<ByteArray>()
+        var preRollBytes = 0
+        try {
+            audio.microphone().collect { chunk ->
+                if (extras.value.muted) return@collect
+                if (!connectedOnce) {
+                    preRoll.addLast(chunk)
+                    preRollBytes += chunk.size
+                    while (preRollBytes > PRE_ROLL_BYTES) preRollBytes -= preRoll.removeFirst().size
+                    return@collect
+                }
+                while (preRoll.isNotEmpty()) session.sendAudio(preRoll.removeFirst())
+                preRollBytes = 0
+                session.sendAudio(chunk)
+            }
+        } catch (e: SecurityException) {
+            fail(ErrorReason.Unknown, SessionMessages.NO_MIC)
+        }
+    }
+
+    private suspend fun silenceWatch(timeout: Duration?) {
+        if (timeout == null) return
+        machine.state.map { it.silenceTimerRunning }.distinctUntilChanged().collectLatest { running ->
+            if (running) {
+                delay(timeout)
+                dispatch(SessionEvent.EndRequested(EndCause.SilenceTimeout))
+            }
+        }
+    }
+
+    private suspend fun closeWhenEnding(session: ResilientLiveSession) {
+        machine.state.map { it.phase == Phase.Ending }.distinctUntilChanged().collect { ending ->
+            if (ending) session.close()
+        }
+    }
+
+    private fun onSignal(signal: SessionSignal, session: ResilientLiveSession, dispatcher: ToolDispatcher, cfg: SessionConfig) {
+        when (signal) {
+            is SessionSignal.Event -> onEvent(signal.event, session, dispatcher, cfg)
+            is SessionSignal.Reconnecting -> dispatch(
+                SessionEvent.ConnectionInterrupted(if (signal.cause == ReconnectCause.Dropped) InterruptCause.NetworkLost else InterruptCause.GoAway),
+            )
+            SessionSignal.Reconnected -> dispatch(SessionEvent.SetupComplete)
+            is SessionSignal.Failed -> fail(SessionMessages.reason(signal.failure), null)
+            SessionSignal.Ended -> dispatch(SessionEvent.Closed)
+        }
+    }
+
+    private fun onEvent(e: LiveEvent, session: ResilientLiveSession, dispatcher: ToolDispatcher, cfg: SessionConfig) {
+        when (e) {
+            LiveEvent.SetupComplete -> { connectedOnce = true; dispatch(SessionEvent.SetupComplete) }
+            is LiveEvent.VoiceActivity -> dispatch(if (e.start) SessionEvent.UserActivityStart else SessionEvent.UserActivityEnd)
+            is LiveEvent.InputTranscript -> {
+                if (state.value.phase == Phase.Listening) dispatch(SessionEvent.UserActivityStart)
+                caption(Speaker.User, e.text)
+            }
+            is LiveEvent.OutputTranscript -> {
+                dispatch(SessionEvent.ModelOutput)
+                if (!state.value.dropModelOutput) caption(Speaker.Model, e.text)
+            }
+            is LiveEvent.Audio -> {
+                dispatch(SessionEvent.ModelOutput)
+                val s = state.value
+                if (!s.dropModelOutput && s.phase.isLive) audio.play(e.pcm)
+            }
+            LiveEvent.Interrupted -> dispatch(SessionEvent.ServerInterrupted)
+            LiveEvent.GenerationComplete -> audio.endOfTurn()
+            is LiveEvent.TurnComplete -> {
+                audio.endOfTurn()
+                dispatch(SessionEvent.TurnComplete)
+                captions.endTurn()
+            }
+            is LiveEvent.ToolCalls -> e.calls.forEach { runTool(it, session, dispatcher) }
+            is LiveEvent.ToolCallsCancelled -> {
+                e.ids.forEach { id ->
+                    toolJobs.remove(id)?.cancel()
+                    confirmations.remove(id)?.cancel()
+                }
+                dispatch(SessionEvent.ToolsCancelled(e.ids))
+            }
+            is LiveEvent.Usage -> recordUsage(cfg.input.model, e.usage)
+            is LiveEvent.Grounding -> Unit // Google grounding stays off until verified (PROGRESS.md questions).
+            is LiveEvent.GoAway, is LiveEvent.ResumptionHandle -> Unit // ResilientLiveSession handles these.
+        }
+    }
+
+    private fun runTool(call: ToolCall, session: ResilientLiveSession, dispatcher: ToolDispatcher) {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val response = dispatcher.dispatch(call)
+                session.sendToolResponses(listOf(response))
+            } finally {
+                toolJobs.remove(call.id)
+                dispatch(SessionEvent.ToolFinished(call.id))
+            }
+        }
+        toolJobs[call.id] = job
+        job.start()
+    }
+
+    private fun recordUsage(model: String, u: LiveUsage) {
+        val tracker = costTracker ?: return
+        val sample = GeminiUsageSample(
+            promptTokenCount = u.promptTokens,
+            promptByModality = u.promptByModality.toModalities(),
+            responseTokenCount = u.responseTokens,
+            responseByModality = u.responseByModality.toModalities(),
+            thoughtsTokenCount = u.thoughtsTokens,
+            toolUsePromptTokenCount = u.toolUsePromptTokens,
+        )
+        scope.launch {
+            runCatching { tracker.recordGemini(null, model, sample) }.getOrNull()?.let(::onCap)
+        }
+    }
+
+    /** Exa calls priced by the client (N14 wires this from the Exa client's usage callback). */
+    fun recordExa(kind: String, usd: Double) {
+        val tracker = costTracker ?: return
+        scope.launch { runCatching { tracker.recordExa(null, kind, usd) }.getOrNull()?.let(::onCap) }
+    }
+
+    /** Exa search results → source cards (newest first, deduplicated by URL). */
+    fun showSources(sources: List<SourceCard>) {
+        extras.update { x -> x.copy(sources = (sources + x.sources).distinctBy { it.url }.take(MAX_SOURCES)) }
+    }
+
+    private fun onCap(c: CapCrossing) = extras.update { it.copy(notice = SessionMessages.cap(c)) }
+
+    private fun caption(speaker: Speaker, text: String) {
+        captions.append(speaker, text)
+        extras.update { it.copy(captions = captions.lines) }
+    }
+
+    private fun fail(reason: ErrorReason, detail: String?) {
+        extras.update { it.copy(errorDetail = detail) }
+        dispatch(SessionEvent.Failed(reason))
+    }
+
+    @Synchronized
+    private fun dispatch(e: SessionEvent) {
+        val fx = machine.dispatch(e)
+        for (effect in fx) {
+            when (effect) {
+                SessionEffect.FlushPlayback -> audio.flush()
+                is SessionEffect.Notice -> extras.update { it.copy(notice = SessionMessages.notice(effect.kind)) }
+                else -> Unit
+            }
+            effects(effect)
+        }
+    }
+
+    private val confirmer = Confirmer { prompt ->
+        val d = CompletableDeferred<ConfirmationDecision>()
+        confirmations[prompt.callId] = d
+        try { d.await() } finally { confirmations.remove(prompt.callId) }
+    }
+
+    private val toolObserver = object : ToolObserver {
+        override fun onToolStarted(callId: String, presentation: ToolPresentation) = dispatch(
+            SessionEvent.ToolStarted(
+                callId,
+                when (presentation) {
+                    ToolPresentation.General -> ToolActivity.General
+                    ToolPresentation.Search -> ToolActivity.Search
+                    ToolPresentation.Acting -> ToolActivity.Acting
+                },
+            ),
+        )
+        override fun onToolFinished(callId: String) = dispatch(SessionEvent.ToolFinished(callId))
+        override fun onConfirmationRequested(callId: String, summary: String) {
+            dispatch(SessionEvent.ConfirmationRequested(ConfirmationRequest(callId, summary)))
+        }
+        override fun onConfirmationResolved(callId: String) = dispatch(SessionEvent.ConfirmationResolved(callId))
+    }
+
+    private fun toUi(s: SessionState, x: Extras) = SheetUiState(
+        presence = s.presence,
+        captions = x.captions,
+        notice = x.notice,
+        error = (s.phase as? Phase.Error)?.let { x.errorDetail ?: SessionMessages.error(it.reason) },
+        sources = x.sources,
+        confirmation = s.confirmation?.summary,
+        muted = x.muted,
+        thinkingHarder = x.thinkingHarder,
+    )
+
+    private fun Map<String, Int>.toModalities(): Map<Modality, Int> =
+        mapNotNull { (k, v) -> Modality.entries.firstOrNull { it.name == k.uppercase() }?.let { it to v } }.toMap()
+
+    private companion object {
+        /** Up to 5 s of speech said while connecting is sent once the session is up. */
+        const val PRE_ROLL_BYTES = 16_000 * 2 * 5
+        const val MAX_SOURCES = 8
+    }
+}
