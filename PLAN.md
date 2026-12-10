@@ -43,7 +43,12 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
 
 ### Modes (v1)
 - Live voice, camera (video frames), screen sharing (one-shot assist screenshot on invoke;
-  continuous via MediaProjection + foreground service, consent each time).
+  continuous sharing at ~1 fps).
+- Continuous screen sharing (user, 2026-12-10): one tap, no system dialog. With the accessibility
+  service on, frames are screenshots of the app window (`takeScreenshotOfWindow`, API 34), so
+  Purple's own sheet isn't in them; apps that block screenshots stay black. Without the service it
+  falls back to MediaProjection (system consent each time). Off by default; the model may turn it
+  on or off itself with the `share_screen` tool.
 - Context window compression on, so video sessions aren't capped at 2 min.
 - No text chat in v1.
 
@@ -99,6 +104,20 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   needs notification-listener access (restricted settings). DND needs policy access grant.
   Wi-Fi/BT: system panel, or accessibility agent toggles the QS tile.
 - Proactive Video: off by default, toggle per session in the camera/screen view.
+- Closing (2026-12-10): `end_conversation` tool: the model closes Purple when the user says
+  goodbye or asks it to close; Purple waits until the goodbye has been spoken (turn over, speaker
+  quiet), and stays open if the user speaks again. Allowed on the lock screen.
+- Phone control by sight (2026-12-10): for apps with little accessibility info (games, maps,
+  canvases), `look_at_screen` sends a screenshot of the app window and `tap` / `tap_confirmed` /
+  `swipe` take x, y from 0 to 1000 across it. `read_screen` hints at this when the tree is sparse.
+  Accuracy of Live's coordinates is unverified: check on the phone.
+- Agent reads and acts on the top application window that isn't Purple's (never the sheet).
+  `scroll`: the named list, else the largest (taller first); directional scroll action, else
+  forward/backward, and if the screen didn't change a swipe over the list.
+- Sheet while acting (user, 2026-12-10): before each agent step the sheet collapses to a small pill
+  at the top (accessibility overlay: presence shape + Stop; tap it to bring the sheet back);
+  gestures pass through the pill. The sheet returns 2.5 s after the last agent step, or at once
+  for a confirmation.
 - Not in v1: notification reading.
 - MCP: Live API has no native MCP. The app is the MCP client (official Kotlin MCP SDK, or ADK
   Kotlin 2.0's Android `RemoteMcpToolsetConfig`): list tools → FunctionDeclarations, toolCall →
@@ -132,7 +151,11 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
 - Captions: both sides live (input + output transcription), last lines visible, older fade up.
 
 ### Sheet layout
-- FloatingToolbar: Mute (ToggleButton), Camera, Share screen, Think harder, End.
+- FloatingToolbar: Mute (ToggleButton), Camera, Share screen, Think harder, End. Toggles are
+  filled when on.
+- Think harder (user, 2026-12-10): a toggle with a label showing the level in effect ("Fast",
+  "Think: low"…). On = one level above the configured default (so it always changes something);
+  disabled when the model can't go higher.
 - Camera on → sheet expands to ~70% height viewfinder; shape + captions overlaid at bottom;
   front/back swap inside.
 - Haptics + earcons. Earcons = own synthesized short tones (~200 ms, shipped as small OGGs,
@@ -168,6 +191,9 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   the "swipe to open the assistant" corner gesture (user must enable it in Settings > System >
   Gestures). Long-press power → assistant is available on the user's GrapheneOS release
   (confirmed by user). Also provide a QS tile and headset button as other entry points.
+- Holding the gesture-navigation handle can't open Purple: in AOSP Launcher3 (GrapheneOS) the
+  long-press handler does nothing (Pixel Launcher uses it for Circle to Search); no app API adds
+  it. Entry points stay: corner swipe, long-press power, QS tile, headset button (2026-12-10).
 - The assistant gesture works over the lock screen with full app access, and the OS offers no
   toggle. Purple must enforce "limited until unlock" itself (KeyguardManager.isKeyguardLocked).
 - Network and Sensors permission toggles: handle network-denied as a clear error state
@@ -254,6 +280,9 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   summary, full text in a sheet card), send a message to a thread, start a thread. Sending and
   starting go through the confirmation gate and need an unlocked phone.
 - During a session, Purple says when a thread the user asked about finishes or needs an answer.
+- Expiry (2026-12-10): tokens last 30 days with no refresh. Settings shows "expires in N days";
+  a daily JobScheduler check notifies 3 days before expiry and when the token expired or the
+  server rejects it (revoked), once per state and pairing.
 
 ## Architecture (proposed, follows from the decisions)
 
