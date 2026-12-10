@@ -3,6 +3,7 @@ package io.github.first_uninteresting_username.purple
 import android.app.KeyguardManager
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.first_uninteresting_username.purple.assistant.AssistantHost
 import io.github.first_uninteresting_username.purple.core.audio.device.AndroidAssistantAudio
 import io.github.first_uninteresting_username.purple.core.data.cost.CostTracker
 import io.github.first_uninteresting_username.purple.core.data.db.PurpleDatabase
@@ -50,6 +51,9 @@ class AppContainer(private val context: Context) {
     }
     private val http = OkHttpClient()
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
+
+    /** The process-wide session owner (assistant window, launcher "Talk", notification). */
+    val host: AssistantHost by lazy { AssistantHost(context, this) }
 
     @Volatile private var geminiKey: String? = null
     @Volatile private var exaKey: String? = null

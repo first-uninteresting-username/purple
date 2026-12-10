@@ -1,0 +1,66 @@
+package io.github.first_uninteresting_username.purple.assistant
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.first_uninteresting_username.purple.core.live.state.Presence
+import io.github.first_uninteresting_username.purple.core.tools.ConfirmationDecision
+import io.github.first_uninteresting_username.purple.feature.sheet.AssistantSheet
+import io.github.first_uninteresting_username.purple.feature.sheet.SheetActions
+import io.github.first_uninteresting_username.purple.session.SessionController
+
+/** The sheet bound to the controller, anchored at the bottom; tapping above it dismisses. */
+@Composable
+fun SessionOverlay(controller: SessionController, onDismiss: () -> Unit, onOpenUrl: (String) -> Unit) {
+    val ui by controller.ui.collectAsStateWithLifecycle()
+    val input by controller.inputLevel.collectAsStateWithLifecycle()
+    val output by controller.outputLevel.collectAsStateWithLifecycle()
+    LaunchedEffect(ui.presence) { if (ui.presence == Presence.Hidden) onDismiss() }
+    val actions = remember(controller) {
+        SheetActions(
+            onMute = controller::setMuted,
+            onThinkHarder = controller::thinkHarder,
+            onEnd = controller::end,
+            onConfirm = { controller.resolveConfirmation(ConfirmationDecision.Approved) },
+            onConfirmForSession = { controller.resolveConfirmation(ConfirmationDecision.ApprovedForSession) },
+            onDecline = { controller.resolveConfirmation(ConfirmationDecision.Denied) },
+            onRetry = controller::retry,
+            onOpenSource = onOpenUrl,
+            onTapShape = controller::tapShape,
+        )
+    }
+    Box(
+        Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        AssistantSheet(
+            state = ui,
+            actions = actions,
+            amplitude = { if (ui.presence == Presence.UserSpeaking) input else output },
+            // Taps on the sheet itself must not reach the dismiss area behind it.
+            modifier = Modifier.navigationBarsPadding()
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+        )
+    }
+}
+
+/** Sources and links open in the user's browser (Custom Tabs come with the source cards, N14). */
+fun openUrl(context: Context, url: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: ActivityNotFoundException) {
+    }
+}

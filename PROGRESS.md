@@ -40,7 +40,7 @@ each section.
       available), AudioTrack 24 kHz output with a flushable jitter buffer (flush on interrupt),
       amplitude flow for the shape, audio focus (duck others, stop on calls). Pure logic (buffer,
       amplitude smoothing, focus decisions) test-first on the JVM; platform glue thin.
-- [ ] N10 `:app` session controller: maps `SessionSignal` → `SessionEvent`, runs `ToolDispatcher`
+- [x] N10 `:app` session controller: maps `SessionSignal` → `SessionEvent`, runs `ToolDispatcher`
       on tool calls, feeds `CostTracker`, builds `SheetUiState`, silence timeout (PLAN.md "Overlay &
       session"), lock-state tool filtering via `send_context_update`. DI wiring (pick one, note it).
       Unit tests with a fake `LiveSession`.
@@ -107,6 +107,12 @@ each section.
   VoIP in another app), which needs no phone permission, and end the session. Jitter buffer: 60 ms
   prebuffer, re-armed after an underrun or end of turn, 30 s cap (oldest dropped). Amplitude =
   RMS dBFS mapped -60..-3 dB → 0..1, one-pole 80 ms smoothing.
+- N10: manual DI (`AppContainer` owned by `PurpleApp`), no Hilt/Koin: small, no reflection/KSP.
+  `SessionController` (`:app/session`) owns one session at a time; Live input transcripts while
+  Listening count as "user started speaking" (in case VAD events are absent). Up to 5 s of speech
+  said while connecting is kept and sent once the session is up. Cost rows have no conversation id
+  yet (history is milestone 4). Missing Gemini key = InvalidKey error with "add your key" text.
+  Cap crossings show as the sheet notice. Exa tools are only registered when an Exa key is set.
 
 ## Stubbed / not started (outside N1–N8)
 - Empty modules: `:core:audio`, `:core:vision`, `:a11yservice`, `:feature:history`,
