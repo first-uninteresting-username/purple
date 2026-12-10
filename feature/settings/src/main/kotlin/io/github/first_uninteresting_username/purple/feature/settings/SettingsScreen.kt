@@ -68,6 +68,8 @@ data class SettingsUiState(
     val memories: List<Pair<Long, String>> = emptyList(),
     /** Last export/import result ("Exported 12 conversations"). */
     val backupStatus: String? = null,
+    /** Purple's accessibility service is on. */
+    val phoneControlOn: Boolean = false,
 )
 
 /** History retention choices (PLAN.md: 90 days by default; 7 days – forever). */
@@ -107,6 +109,8 @@ data class SettingsActions(
     /** Pick a file and write an encrypted backup with this passphrase. */
     val onExport: (String) -> Unit = {},
     val onImport: (String) -> Unit = {},
+    val onOpenAccessibilitySettings: () -> Unit = {},
+    val onOpenAppInfo: () -> Unit = {},
     val onBack: () -> Unit = {},
 )
 
@@ -147,6 +151,8 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
         HorizontalDivider()
         MemorySection(state.memories, actions.onDeleteMemory)
         HorizontalDivider()
+        PhoneControlSection(state.phoneControlOn, actions.onOpenAccessibilitySettings, actions.onOpenAppInfo)
+        HorizontalDivider()
         BackupSection(state.backupStatus, actions.onExport, actions.onImport)
     }
 }
@@ -163,6 +169,32 @@ private fun MemorySection(memories: List<Pair<Long, String>>, onDelete: (Long) -
                 Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                 TextButton(onClick = { onDelete(id) }, modifier = Modifier.semantics { contentDescription = "Forget $text" }) { Text("Forget") }
             }
+        }
+    }
+}
+
+@Composable
+private fun PhoneControlSection(on: Boolean, onOpenAccessibility: () -> Unit, onOpenAppInfo: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Phone control", style = MaterialTheme.typography.titleMedium)
+        Text(if (on) "On" else "Off", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        Text(
+            "Lets Purple read the app in front and tap, type and scroll when you ask it to, only during a conversation. " +
+                "Taps that send, pay, delete, call or share ask you first, and “Stop phone control” in the sheet or the " +
+                "notification ends it at once.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (!on) {
+            Text(
+                "Sideloaded apps: if the switch is greyed out, open App info → ⋮ → “Allow restricted settings” first.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onOpenAccessibility) { Text("Turn on in Accessibility") }
+                TextButton(onClick = onOpenAppInfo) { Text("App info") }
+            }
+        } else {
+            TextButton(onClick = onOpenAccessibility) { Text("Accessibility settings") }
         }
     }
 }

@@ -102,6 +102,10 @@ class SessionController(
         val cameraOn: Boolean = false,
         val screenSharing: Boolean = false,
         val proactiveVideo: Boolean = false,
+        /** Screen point the agent is acting on (presence drifts toward it). */
+        val actingTarget: Pair<Int, Int>? = null,
+        /** Phone control was used this session: the sheet keeps a Stop button visible. */
+        val agentUsed: Boolean = false,
     )
 
     private val machine = SessionStateMachine()
@@ -194,6 +198,15 @@ class SessionController(
         if (!(extras.value.cameraOn || extras.value.screenSharing) || !state.value.phase.isLive) return
         scope.launch { runCatching { session.sendVideoFrame(jpeg) } }
     }
+
+    /** Phone control stopped by the user: say so, and tell the model not to try again. */
+    fun agentStopped() {
+        extras.update { it.copy(notice = "Phone control stopped") }
+        live?.let { s -> scope.launch { runCatching { s.sendText("[Purple system note, not from the user] The user pressed Stop on phone control. Don't use phone control tools again in this conversation; acknowledge briefly.") } } }
+    }
+
+    fun setActingTarget(point: Pair<Int, Int>?) =
+        extras.update { it.copy(actingTarget = point, agentUsed = it.agentUsed || point != null) }
 
     /** Headset / car media button (see [HeadsetButton]). */
     fun headsetButton() {
@@ -512,6 +525,8 @@ class SessionController(
         cameraOn = x.cameraOn,
         sharingScreen = x.screenSharing,
         proactiveVideo = x.proactiveVideo,
+        actingTarget = x.actingTarget,
+        showAgentStop = x.agentUsed,
     )
 
     private fun Map<String, Int>.toModalities(): Map<Modality, Int> =

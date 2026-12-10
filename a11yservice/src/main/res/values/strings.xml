@@ -1,0 +1,4 @@
+<resources>
+    <string name="a11y_label">Purple phone control</string>
+    <string name="a11y_description">Lets Purple read the app in front and tap, type and scroll for you, only while you talk to it and only when you ask. Taps that send, pay, delete, call or share ask you first. You can stop it any time from the assistant sheet or its notification.</string>
+</resources>

@@ -77,8 +77,17 @@ class MainActivity : ComponentActivity() {
                         settings.pickExportFile = { pass -> backupPass = pass; exportFile.launch("purple-backup-${java.time.LocalDate.now()}.purple") }
                         settings.pickImportFile = { pass -> backupPass = pass; importFile.launch(arrayOf("*/*")) }
                         val state by settings.state.collectAsStateWithLifecycle()
+                        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { settings.refreshPhoneControl() }
                         BackHandler { showSettings = false }
-                        SettingsScreen(state, settings.actions.copy(onBack = { showSettings = false }), Modifier.safeDrawingPadding())
+                        SettingsScreen(
+                            state,
+                            settings.actions.copy(
+                                onBack = { showSettings = false },
+                                onOpenAccessibilitySettings = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                                onOpenAppInfo = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) },
+                            ),
+                            Modifier.safeDrawingPadding(),
+                        )
                     } else {
                         HomeScreen(
                             onTalk = { container.host.controller.start(); talking = true },

@@ -41,6 +41,9 @@ import io.github.first_uninteresting_username.purple.core.data.backup.BackupServ
 import io.github.first_uninteresting_username.purple.core.data.db.MemoryEntity
 import kotlinx.coroutines.flow.map
 import io.github.first_uninteresting_username.purple.core.data.db.RoomHistoryStore
+import io.github.first_uninteresting_username.purple.a11yservice.PurpleAccessibilityService
+import io.github.first_uninteresting_username.purple.core.tools.agent.AgentStop
+import io.github.first_uninteresting_username.purple.core.tools.agent.AgentTools
 import io.github.first_uninteresting_username.purple.core.tools.device.DeviceTools
 import io.github.first_uninteresting_username.purple.core.tools.device.PhoneTools
 import io.github.first_uninteresting_username.purple.session.AndroidPhoneActions
@@ -86,6 +89,20 @@ class AppContainer(private val context: Context) {
 
     @Volatile private var t3: T3Wiring? = null
 
+    /** Global stop for phone control; reset at each session start. */
+    val agentStop = AgentStop()
+    private val agentTools by lazy {
+        PurpleAccessibilityService.Bridge.onActing = { node -> host.controller.setActingTarget(node?.let { it.centerX to it.centerY }) }
+        AgentTools(PurpleAccessibilityService.Bridge, agentStop)
+    }
+
+    /** "Stop phone control" (sheet or notification): the agent refuses every further step this session. */
+    fun stopAgent() {
+        agentStop.stop()
+        host.controller.setActingTarget(null)
+        host.controller.agentStopped()
+    }
+
     private val deviceActions by lazy { AndroidDeviceActions(context) }
     private val deviceTools by lazy { DeviceTools(deviceActions) }
     private val phoneTools by lazy {
@@ -117,11 +134,12 @@ class AppContainer(private val context: Context) {
         exaKey = keys.get(ApiKeyKind.EXA)
         monthlyCap = s.monthlyCapUsd
         if (geminiKey.isNullOrBlank()) throw SessionSetupException(ErrorReason.InvalidKey, SessionMessages.NO_GEMINI_KEY)
+        agentStop.reset()
         t3?.close()
         t3 = keys.get(ApiKeyKind.T3_CREDENTIAL)?.let(T3Credentials::decode)
             ?.takeUnless { it.expired(System.currentTimeMillis()) }
             ?.let { T3Wiring(scope, http, it, controller) }
-        val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty() + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all
+        val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty() + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + agentTools.all
         val registry = ToolRegistry(tools).withEnabled(s.disabledTools.associateWith { false })
         return SessionConfig(
             input = SetupInput(

@@ -102,6 +102,7 @@ class SessionForegroundService : Service() {
                 if (data != null) startProjection(intent.getIntExtra(EXTRA_CODE, 0), data)
             }
             ACTION_STOP_SHARING -> capturer?.stop()
+            ACTION_STOP_AGENT -> (application as PurpleApp).container.stopAgent()
             ACTION_TOGGLE_MUTE -> host.controller.setMuted(!host.controller.ui.value.muted)
             ACTION_END -> host.controller.end()
         }
@@ -130,6 +131,11 @@ class SessionForegroundService : Service() {
             .setCategory(Notification.CATEGORY_CALL)
             .addAction(Notification.Action.Builder(null, getString(if (muted) R.string.unmute else R.string.mute), action(ACTION_TOGGLE_MUTE, 1)).build())
             .addAction(Notification.Action.Builder(null, getString(R.string.end), action(ACTION_END, 2)).build())
+            .apply {
+                if (io.github.first_uninteresting_username.purple.a11yservice.PurpleAccessibilityService.Bridge.available) {
+                    addAction(Notification.Action.Builder(null, getString(R.string.stop_agent), action(ACTION_STOP_AGENT, 4)).build())
+                }
+            }
             .apply { if (capturer != null) addAction(Notification.Action.Builder(null, getString(R.string.stop_sharing), action(ACTION_STOP_SHARING, 3)).build()) }
             .build()
     }
@@ -144,6 +150,7 @@ class SessionForegroundService : Service() {
         private const val ACTION_TOGGLE_MUTE = "io.github.first_uninteresting_username.purple.MUTE"
         private const val ACTION_END = "io.github.first_uninteresting_username.purple.END"
         private const val ACTION_PROJECTION = "io.github.first_uninteresting_username.purple.PROJECTION"
+        private const val ACTION_STOP_AGENT = "io.github.first_uninteresting_username.purple.STOP_AGENT"
         private const val ACTION_STOP_SHARING = "io.github.first_uninteresting_username.purple.STOP_SHARING"
         private const val EXTRA_CODE = "code"
         private const val EXTRA_DATA = "data"

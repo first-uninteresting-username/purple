@@ -2,6 +2,8 @@
 
 package io.github.first_uninteresting_username.purple.feature.sheet
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.heightIn
@@ -78,6 +80,10 @@ data class SheetUiState(
     val card: TextCard? = null,
     /** Proactive Video on (only offered while the camera or screen is shared). */
     val proactiveVideo: Boolean = false,
+    /** Screen pixel the phone-control agent is acting on; the presence drifts toward it. */
+    val actingTarget: Pair<Int, Int>? = null,
+    /** Phone control was used: always show its Stop button (PLAN.md "Global stop always visible"). */
+    val showAgentStop: Boolean = false,
 )
 
 data class TextCard(val title: String, val text: String)
@@ -95,6 +101,7 @@ data class SheetActions(
     val onOpenSource: (String) -> Unit = {},
     val onDismissCard: () -> Unit = {},
     val onProactiveVideo: (Boolean) -> Unit = {},
+    val onStopAgent: () -> Unit = {},
     /** Tap the shape to interrupt the model. */
     val onTapShape: () -> Unit = {},
 )
@@ -125,12 +132,20 @@ fun AssistantSheet(
             if (state.cameraOn && media != null) {
                 media(Modifier.fillMaxWidth().fillMaxHeight(0.55f).clip(RoundedCornerShape(20.dp)))
             }
+            if (state.showAgentStop || state.presence == Presence.Acting) {
+                androidx.compose.material3.Button(
+                    onClick = actions.onStopAgent,
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text("Stop phone control") }
+            }
             PresenceShape(
                 size = if (state.cameraOn && media != null) 72.dp else 160.dp,
                 presence = state.presence,
                 amplitude = amplitude,
                 reducedMotion = reducedMotion,
-                modifier = Modifier.clickable(onClickLabel = "Interrupt", onClick = actions.onTapShape),
+                modifier = Modifier.driftToward(state.actingTarget).clickable(onClickLabel = "Interrupt", onClick = actions.onTapShape),
             )
             state.notice?.let {
                 Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -154,6 +169,19 @@ fun AssistantSheet(
             }
         }
     }
+}
+
+/** Acting: nudge the shape toward where the agent works (up to 24 dp, screen-relative). */
+@Composable
+private fun Modifier.driftToward(target: Pair<Int, Int>?): Modifier {
+    val metrics = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics
+    val dx by androidx.compose.animation.core.animateFloatAsState(
+        target?.let { ((it.first.toFloat() / metrics.widthPixels) - 0.5f) * 2f } ?: 0f, label = "driftX",
+    )
+    val dy by androidx.compose.animation.core.animateFloatAsState(
+        target?.let { ((it.second.toFloat() / metrics.heightPixels) - 0.5f) * 2f } ?: 0f, label = "driftY",
+    )
+    return this.then(Modifier.offset(x = (dx.coerceIn(-1f, 1f) * 24).dp, y = (dy.coerceIn(-1f, 1f) * 24).dp))
 }
 
 /** Full text the model only summarizes aloud; scrolls, dismissible. */

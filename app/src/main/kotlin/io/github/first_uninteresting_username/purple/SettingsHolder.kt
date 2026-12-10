@@ -71,6 +71,9 @@ class SettingsHolder(
     private val backup: BackupService? = null,
     private val files: ContentResolver? = null,
 ) {
+    /** Re-reads whether the accessibility service is on (call on resume). */
+    fun refreshPhoneControl() = local.update { it.copy(phoneControlOn = io.github.first_uninteresting_username.purple.a11yservice.PurpleAccessibilityService.Bridge.available) }
+
     /** Set by the screen: opens the system file picker for export / import. */
     var pickExportFile: (passphrase: String) -> Unit = {}
     var pickImportFile: (passphrase: String) -> Unit = {}
