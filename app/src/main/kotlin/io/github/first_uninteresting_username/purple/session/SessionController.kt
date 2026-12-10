@@ -38,6 +38,8 @@ import io.github.first_uninteresting_username.purple.feature.sheet.SheetUiState
 import io.github.first_uninteresting_username.purple.feature.sheet.SourceCard
 import io.github.first_uninteresting_username.purple.feature.sheet.Speaker
 import io.github.first_uninteresting_username.purple.feature.sheet.TextCard
+import io.github.first_uninteresting_username.purple.core.data.db.HistoryStore
+import io.github.first_uninteresting_username.purple.core.data.db.ToolCallStatus
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
@@ -84,6 +86,8 @@ class SessionController(
     private val unlocker: Unlocker,
     private val effects: (SessionEffect) -> Unit = {},
     private val retryDelays: List<Duration> = listOf(500.milliseconds, 1.seconds, 2.seconds, 4.seconds),
+    /** Conversation history (null = not recorded, e.g. in tests). */
+    private val history: HistoryStore? = null,
 ) {
     private data class Extras(
         val captions: List<CaptionLine> = emptyList(),
@@ -112,7 +116,10 @@ class SessionController(
     @Volatile private var locked = false
     @Volatile private var thinking: ThinkingLevel? = null
     @Volatile private var connectedOnce = false
+    @Volatile private var recorder: ConversationRecorder? = null
     private var captions = CaptionLog()
+
+    private fun newCaptionLog() = CaptionLog(onLineDone = { speaker, text -> recorder?.turn(speaker == Speaker.User, text) })
     private var sessionJob: Job? = null
     private val toolJobs = ConcurrentHashMap<String, Job>()
     private val confirmations = ConcurrentHashMap<String, CompletableDeferred<ConfirmationDecision>>()
@@ -131,7 +138,7 @@ class SessionController(
         val previous = sessionJob
         dispatch(SessionEvent.Start)
         extras.value = Extras()
-        captions = CaptionLog()
+        captions = newCaptionLog()
         connectedOnce = false
         sessionJob = scope.launch {
             previous?.join()
@@ -200,6 +207,7 @@ class SessionController(
             fail(ErrorReason.Unknown, e.message); return
         }
         current = cfg
+        recorder = history?.let { ConversationRecorder(scope, it, cfg.input.model) }
         locked = cfg.input.locked
         thinking = cfg.input.thinking
         try {
@@ -225,6 +233,9 @@ class SessionController(
                 coroutineContext.cancelChildren()
             }
         } finally {
+            captions.finish()
+            recorder?.end()
+            recorder = null
             toolJobs.values.forEach { it.cancel() }
             toolJobs.clear()
             confirmations.values.forEach { it.complete(ConfirmationDecision.Denied) }
@@ -326,11 +337,23 @@ class SessionController(
     }
 
     private fun runTool(call: ToolCall, session: ResilientLiveSession, dispatcher: ToolDispatcher) {
+        val rec = recorder
+        rec?.toolStarted(call.id, call.name, call.args.toString())
         val job = scope.launch(start = CoroutineStart.LAZY) {
+            var status = ToolCallStatus.CANCELLED
+            var result: String? = null
             try {
                 val response = dispatcher.dispatch(call)
+                val error = (response.response["error"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                status = when {
+                    error == null -> ToolCallStatus.OK
+                    error.contains("declined") -> ToolCallStatus.DECLINED
+                    else -> ToolCallStatus.ERROR
+                }
+                result = response.response.toString().take(20_000)
                 session.sendToolResponses(listOf(response))
             } finally {
+                rec?.toolFinished(call.id, status, result)
                 toolJobs.remove(call.id)
                 dispatch(SessionEvent.ToolFinished(call.id))
             }
@@ -352,7 +375,7 @@ class SessionController(
         val cost = runCatching { tracker.geminiCost(model, sample) }.getOrDefault(0.0)
         extras.update { it.copy(costUsd = it.costUsd + cost) }
         scope.launch {
-            runCatching { tracker.recordGemini(null, model, sample) }.getOrNull()?.let(::onCap)
+            runCatching { tracker.recordGemini(recorder?.id, model, sample) }.getOrNull()?.let(::onCap)
         }
     }
 
@@ -360,10 +383,10 @@ class SessionController(
     fun recordExa(kind: String, usd: Double) {
         extras.update { it.copy(costUsd = it.costUsd + usd) }
         val tracker = costTracker ?: return
-        scope.launch { runCatching { tracker.recordExa(null, kind, usd) }.getOrNull()?.let(::onCap) }
+        val conversation = recorder?.id
+        scope.launch { runCatching { tracker.recordExa(conversation, kind, usd) }.getOrNull()?.let(::onCap) }
     }
 
-    /** Exa search results → source cards (newest first, deduplicated by URL). */
     /** Shows a longer text in the sheet (the model speaks a summary). */
     fun showCard(title: String, text: String) = extras.update { it.copy(card = TextCard(title, text)) }
 
@@ -380,7 +403,9 @@ class SessionController(
         scope.launch { runCatching { session.sendText(forModel) } }
     }
 
+    /** Exa search results → source cards (newest first, deduplicated by URL). */
     fun showSources(sources: List<SourceCard>) {
+        sources.forEach { recorder?.source(it.url, it.title) }
         extras.update { x -> x.copy(sources = (sources + x.sources).distinctBy { it.url }.take(MAX_SOURCES)) }
     }
 

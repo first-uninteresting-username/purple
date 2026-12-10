@@ -62,7 +62,12 @@ data class SettingsUiState(
     /** The voice preview being generated/played, if any. */
     val preview: VoicePreview? = null,
     val t3: T3Pairing = T3Pairing.NotPaired,
+    /** History retention choice id (see [RETENTION_CHOICES]). */
+    val retention: String = "Days90",
 )
+
+/** History retention choices (PLAN.md: 90 days by default; 7 days – forever). */
+val RETENTION_CHOICES = listOf("Days7" to "7 days", "Days30" to "30 days", "Days90" to "90 days", "Year" to "1 year", "Forever" to "Forever")
 
 /** The T3 Code connection in settings (PLAN.md "T3 Code"). */
 sealed interface T3Pairing {
@@ -92,6 +97,8 @@ data class SettingsActions(
     val onPreviewVoice: (String) -> Unit = {},
     val onPairT3: (String) -> Unit = {},
     val onUnpairT3: () -> Unit = {},
+    val onRetention: (String) -> Unit = {},
+    val onDeleteAllHistory: () -> Unit = {},
     val onBack: () -> Unit = {},
 )
 
@@ -127,6 +134,27 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
         ModelSection(state.model, state.models, actions.onModel)
         HorizontalDivider()
         VoiceSection(state.voice, state.voices, state.voicesLoading, state.preview, actions.onVoice, actions.onPreviewVoice)
+        HorizontalDivider()
+        HistorySection(state.retention, actions.onRetention, actions.onDeleteAllHistory)
+    }
+}
+
+@Composable
+private fun HistorySection(retention: String, onRetention: (String) -> Unit, onDeleteAll: () -> Unit) {
+    var confirmDelete by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("History", style = MaterialTheme.typography.titleMedium)
+        Text("Conversations are kept as text on this phone, then deleted automatically after:", style = MaterialTheme.typography.bodyMedium)
+        RETENTION_CHOICES.forEach { (id, label) -> ChoiceRow(label, selected = id == retention) { onRetention(id) } }
+        if (confirmDelete) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Delete every conversation?", modifier = Modifier.weight(1f))
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+                Button(onClick = { onDeleteAll(); confirmDelete = false }) { Text("Delete all") }
+            }
+        } else {
+            TextButton(onClick = { confirmDelete = true }) { Text("Delete all history…") }
+        }
     }
 }
 

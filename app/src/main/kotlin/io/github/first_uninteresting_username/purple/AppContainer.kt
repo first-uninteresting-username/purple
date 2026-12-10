@@ -37,7 +37,12 @@ import io.github.first_uninteresting_username.purple.core.t3.T3HttpClient
 import io.github.first_uninteresting_username.purple.session.T3Wiring
 import io.github.first_uninteresting_username.purple.core.tools.exa.ExaClient
 import java.io.File
+import io.github.first_uninteresting_username.purple.core.data.db.RoomHistoryStore
+import io.github.first_uninteresting_username.purple.core.data.retention.RetentionCleaner
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import okhttp3.OkHttpClient
 
@@ -124,6 +129,7 @@ class AppContainer(private val context: Context) {
             lockState = { keyguard.isKeyguardLocked },
             unlocker = unlocker,
             effects = effects,
+            history = RoomHistoryStore(database.conversations()),
         )
         return controller
     }
@@ -144,14 +150,36 @@ class AppContainer(private val context: Context) {
             override fun stop() = clipPlayer.stop()
         },
         t3 = t3Http,
+        onRetentionChanged = ::cleanHistory,
+        deleteAllHistory = ::deleteAllHistory,
     )
 
     val t3Http = T3HttpClient(http)
 
-    /** Session ended: close the T3 Code link (watching is per session). */
+    /** Session ended: close the T3 Code link (watching is per session) and apply history retention. */
     fun onSessionIdle() {
         t3?.close()
         t3 = null
+        cleanHistory()
+    }
+
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Deletes conversations older than the retention setting (also at app start). */
+    fun cleanHistory() {
+        background.launch {
+            runCatching {
+                RetentionCleaner(database.conversations(), Clock.systemDefaultZone(), deleteFile = { File(it).delete() })
+                    .clean(settings.current().retention)
+            }
+        }
+    }
+
+    /** "Delete all history" (settings). */
+    fun deleteAllHistory() {
+        background.launch {
+            runCatching { RetentionCleaner(database.conversations(), Clock.systemDefaultZone(), deleteFile = { File(it).delete() }).deleteAll() }
+        }
     }
 
     suspend fun hasGeminiKey(): Boolean = keys.isSet(ApiKeyKind.GEMINI).first()

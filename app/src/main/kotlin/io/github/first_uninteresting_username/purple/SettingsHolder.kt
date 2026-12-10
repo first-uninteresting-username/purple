@@ -2,6 +2,7 @@ package io.github.first_uninteresting_username.purple
 
 import io.github.first_uninteresting_username.purple.core.data.keys.ApiKeyKind
 import io.github.first_uninteresting_username.purple.core.data.keys.ApiKeyStore
+import io.github.first_uninteresting_username.purple.core.data.retention.Retention
 import io.github.first_uninteresting_username.purple.core.data.settings.SettingsRepository
 import io.github.first_uninteresting_username.purple.core.live.catalog.CatalogException
 import io.github.first_uninteresting_username.purple.core.live.catalog.GeminiCatalog
@@ -53,6 +54,8 @@ class SettingsHolder(
     private val previewCache: VoicePreviewCache,
     private val clips: ClipOutput,
     private val t3: T3HttpClient,
+    private val onRetentionChanged: () -> Unit = {},
+    private val deleteAllHistory: () -> Unit = {},
 ) {
     private var previewJob: Job? = null
 
@@ -61,7 +64,7 @@ class SettingsHolder(
     val state: StateFlow<SettingsUiState> = combine(
         local, settings.settings, keys.isSet(ApiKeyKind.GEMINI), keys.isSet(ApiKeyKind.EXA),
     ) { l, s, gemini, exa ->
-        l.copy(geminiKeySet = gemini, exaKeySet = exa, model = s.liveModel, voice = s.voice)
+        l.copy(geminiKeySet = gemini, exaKeySet = exa, model = s.liveModel, voice = s.voice, retention = s.retention.name)
     }.stateIn(scope, SharingStarted.Eagerly, SettingsUiState())
 
     val actions = SettingsActions(
@@ -73,6 +76,14 @@ class SettingsHolder(
         onVoice = { id -> scope.launch { settings.update { it.copy(voice = id) } } },
         onPreviewVoice = ::preview,
         onPairT3 = ::pairT3,
+        onRetention = { id ->
+            scope.launch {
+                val r = Retention.entries.firstOrNull { it.name == id } ?: return@launch
+                settings.update { it.copy(retention = r) }
+                onRetentionChanged()
+            }
+        },
+        onDeleteAllHistory = deleteAllHistory,
         onUnpairT3 = { scope.launch { keys.clear(ApiKeyKind.T3_CREDENTIAL); local.update { it.copy(t3 = T3Pairing.NotPaired) } } },
     )
 

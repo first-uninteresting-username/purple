@@ -31,6 +31,8 @@ class SettingsScreenTest {
         onPreviewVoice = { events += "preview:$it" },
         onPairT3 = { events += "pair:$it" },
         onUnpairT3 = { events += "unpair" },
+        onRetention = { events += "retention:$it" },
+        onDeleteAllHistory = { events += "deleteAll" },
     )
 
     private fun show(state: SettingsUiState) = compose.setContent {
@@ -104,5 +106,15 @@ class SettingsScreenTest {
         compose.onNodeWithText("Connected · 4 projects").assertExists()
         compose.onNodeWithText("Forget this server").performClick()
         assertThat(events).containsExactly("unpair")
+    }
+
+    @Config(qualifiers = "w411dp-h2400dp")
+    @Test fun `retention choice and delete all asks first`() {
+        show(SettingsUiState())
+        compose.onNodeWithText("30 days").performScrollTo().performClick()
+        compose.onNodeWithText("Delete all history…").performScrollTo().performClick()
+        assertThat(events).containsExactly("retention:Days30")
+        compose.onNodeWithText("Delete all").performScrollTo().performClick()
+        assertThat(events).containsExactly("retention:Days30", "deleteAll").inOrder()
     }
 }
