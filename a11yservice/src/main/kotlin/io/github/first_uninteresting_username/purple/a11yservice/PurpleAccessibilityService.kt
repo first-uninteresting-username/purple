@@ -2,11 +2,20 @@ package io.github.first_uninteresting_username.purple.a11yservice
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import io.github.first_uninteresting_username.purple.core.tools.agent.ScreenShot
+import java.io.ByteArrayOutputStream
 import io.github.first_uninteresting_username.purple.core.tools.agent.GlobalAction
 import io.github.first_uninteresting_username.purple.core.tools.agent.PhoneControl
 import io.github.first_uninteresting_username.purple.core.tools.agent.UiNode
@@ -31,15 +40,91 @@ class PurpleAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        hideOverlay()
         if (Bridge.service === this) Bridge.service = null
         super.onDestroy()
+    }
+
+    /**
+     * The app the user is looking at: the top application window that isn't Purple's own (the
+     * assistant sheet is a window of this package and must never be read, tapped or captured).
+     */
+    private fun appWindow(): AccessibilityWindowInfo? = windows
+        .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.root?.packageName?.toString() != packageName }
+        .maxByOrNull { it.layer }
+
+    private fun appRoot(): AccessibilityNodeInfo? =
+        appWindow()?.root ?: rootInActiveWindow?.takeIf { it.packageName?.toString() != packageName }
+
+    /** Screenshot of the app window only (API 34): Purple's sheet and overlay aren't in it. */
+    internal suspend fun captureAppWindow(): Pair<Bitmap, Rect>? {
+        val window = appWindow() ?: return null
+        val bounds = Rect().also(window::getBoundsInScreen)
+        val bitmap = suspendCancellableCoroutine<Bitmap?> { cont ->
+            takeScreenshotOfWindow(window.id, mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(result: ScreenshotResult) {
+                    val hw = result.hardwareBuffer
+                    val copy = Bitmap.wrapHardwareBuffer(hw, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
+                    hw.close()
+                    if (cont.isActive) cont.resume(copy)
+                }
+                override fun onFailure(errorCode: Int) { if (cont.isActive) cont.resume(null) }
+            })
+        } ?: return null
+        return bitmap to bounds
+    }
+
+    // Overlay (the "Purple is acting" pill): TYPE_ACCESSIBILITY_OVERLAY needs no extra permission.
+    private var overlay: View? = null
+    private var overlayParams: WindowManager.LayoutParams? = null
+
+    internal fun showOverlay(factory: (Context) -> View) {
+        if (overlay != null) return
+        val wm = getSystemService(WindowManager::class.java)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = (resources.displayMetrics.density * 40).toInt()
+        }
+        val view = factory(this)
+        runCatching { wm.addView(view, params) }.onSuccess { overlay = view; overlayParams = params }
+    }
+
+    internal fun hideOverlay() {
+        val view = overlay ?: return
+        overlay = null
+        overlayParams = null
+        runCatching { getSystemService(WindowManager::class.java).removeView(view) }
+    }
+
+    /** Gestures pass through the pill while they run (it sits over the app). */
+    private inline fun <T> passThrough(block: () -> T): T {
+        val view = overlay
+        val params = overlayParams
+        val wm = getSystemService(WindowManager::class.java)
+        if (view != null && params != null) {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            runCatching { wm.updateViewLayout(view, params) }
+        }
+        try {
+            return block()
+        } finally {
+            if (view != null && params != null && overlay === view) {
+                params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                runCatching { wm.updateViewLayout(view, params) }
+            }
+        }
     }
 
     /** Node infos of the last snapshot by id, so tools act on exactly what the model saw. */
     private var lastNodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
 
     internal fun snapshot(): UiSnapshot? {
-        val root = rootInActiveWindow ?: return null
+        val root = appRoot() ?: return null
         val nodes = HashMap<Int, AccessibilityNodeInfo>()
         var next = 1
         fun convert(n: AccessibilityNodeInfo, depth: Int): UiNode? {
@@ -64,8 +149,14 @@ class PurpleAccessibilityService : AccessibilityService() {
     internal suspend fun tap(node: UiNode): Boolean {
         val info = lastNodes[node.id]
         if (info != null && clickableAncestor(info)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true
-        return gesture(Path().apply { moveTo(node.centerX.toFloat(), node.centerY.toFloat()) }, 60)
+        return tapAt(node.centerX, node.centerY)
     }
+
+    internal suspend fun tapAt(x: Int, y: Int): Boolean =
+        gesture(Path().apply { moveTo(x.toFloat(), y.toFloat()) }, 60)
+
+    internal suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): Boolean =
+        gesture(Path().apply { moveTo(x1.toFloat(), y1.toFloat()); lineTo(x2.toFloat(), y2.toFloat()) }, durationMs)
 
     private fun clickableAncestor(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         var cur: AccessibilityNodeInfo? = n
@@ -80,9 +171,12 @@ class PurpleAccessibilityService : AccessibilityService() {
         return info.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
-    internal fun scroll(node: UiNode?, forward: Boolean): Boolean {
+    /** Directional scroll when the list offers it (down/up), else forward/backward. */
+    internal fun scroll(node: UiNode, forward: Boolean): Boolean {
+        val target = lastNodes[node.id] ?: return false
+        val directional = if (forward) AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN else AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP
+        if (target.actionList.any { it.id == directional.id } && target.performAction(directional.id)) return true
         val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-        val target = node?.let { lastNodes[it.id] } ?: lastNodes.values.firstOrNull { it.isScrollable } ?: return false
         return target.performAction(action)
     }
 
@@ -96,26 +190,54 @@ class PurpleAccessibilityService : AccessibilityService() {
         },
     )
 
-    private suspend fun gesture(path: Path, durationMs: Long): Boolean = suspendCancellableCoroutine { cont ->
-        val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, durationMs)).build()
-        val ok = dispatchGesture(g, object : GestureResultCallback() {
-            override fun onCompleted(gestureDescription: GestureDescription?) { if (cont.isActive) cont.resume(true) }
-            override fun onCancelled(gestureDescription: GestureDescription?) { if (cont.isActive) cont.resume(false) }
-        }, null)
-        if (!ok && cont.isActive) cont.resume(false)
+    private suspend fun gesture(path: Path, durationMs: Long): Boolean = passThrough {
+        suspendCancellableCoroutine { cont ->
+            val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, durationMs)).build()
+            val ok = dispatchGesture(g, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) { if (cont.isActive) cont.resume(true) }
+                override fun onCancelled(gestureDescription: GestureDescription?) { if (cont.isActive) cont.resume(false) }
+            }, null)
+            if (!ok && cont.isActive) cont.resume(false)
+        }
+    }
+
+    private companion object {
+        /** Longer side ≤ [max] px, JPEG quality 70 (like camera and screen frames). */
+        fun jpeg(bitmap: Bitmap, max: Int = 768): ByteArray {
+            val longer = maxOf(bitmap.width, bitmap.height)
+            val scaled = if (longer <= max) bitmap
+            else Bitmap.createScaledBitmap(bitmap, bitmap.width * max / longer, bitmap.height * max / longer, true)
+            return ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 70, it) }.toByteArray()
+        }
     }
 
     /** [PhoneControl] over whichever service instance is connected. */
     object Bridge : PhoneControl {
         @Volatile internal var service: PurpleAccessibilityService? = null
         @Volatile var onActing: (UiNode?) -> Unit = {}
+        /** Set by the app: get the sheet out of the way before an agent step. */
+        @Volatile var onBeforeActing: suspend () -> Unit = {}
 
         override val available get() = service != null
         override suspend fun snapshot() = withContext(Dispatchers.Main) { service?.snapshot() }
         override suspend fun tap(node: UiNode) = withContext(Dispatchers.Main) { service?.tap(node) ?: false }
+        override suspend fun tapAt(x: Int, y: Int) = withContext(Dispatchers.Main) { service?.tapAt(x, y) ?: false }
+        override suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long) =
+            withContext(Dispatchers.Main) { service?.swipe(x1, y1, x2, y2, durationMs) ?: false }
         override suspend fun type(node: UiNode, text: String) = withContext(Dispatchers.Main) { service?.type(node, text) ?: false }
-        override suspend fun scroll(node: UiNode?, forward: Boolean) = withContext(Dispatchers.Main) { service?.scroll(node, forward) ?: false }
+        override suspend fun scroll(node: UiNode, forward: Boolean) = withContext(Dispatchers.Main) { service?.scroll(node, forward) ?: false }
         override suspend fun global(action: GlobalAction) = withContext(Dispatchers.Main) { service?.global(action) ?: false }
+        override suspend fun screenshot(): ScreenShot? {
+            val (bitmap, b) = captureAppWindow() ?: return null
+            return withContext(Dispatchers.Default) { ScreenShot(jpeg(bitmap), intArrayOf(b.left, b.top, b.right, b.bottom)) }
+        }
+        override suspend fun beforeActing() = onBeforeActing()
         override fun acting(node: UiNode?) = onActing(node)
+
+        /** Screenshot of the app in front for continuous screen sharing (null = not possible now). */
+        suspend fun captureAppWindow(): Pair<Bitmap, Rect>? = withContext(Dispatchers.Main) { service?.captureAppWindow() }
+
+        fun showOverlay(factory: (Context) -> View) { service?.showOverlay(factory) }
+        fun hideOverlay() { service?.hideOverlay() }
     }
 }
