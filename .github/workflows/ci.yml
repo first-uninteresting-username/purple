@@ -33,6 +33,13 @@ jobs:
       - name: Build
         run: ./gradlew --stacktrace assembleDebug
 
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: purple-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 30
+
       - name: Unit tests
         run: ./gradlew --stacktrace test
 

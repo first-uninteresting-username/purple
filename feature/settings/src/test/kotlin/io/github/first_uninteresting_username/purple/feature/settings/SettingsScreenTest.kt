@@ -52,9 +52,10 @@ class SettingsScreenTest {
         assertThat(events).containsExactly("model:gemini-4-live-lite")
     }
 
+    @Config(qualifiers = "w411dp-h2400dp")
     @Test fun `picking a voice`() {
         show(SettingsUiState(voices = listOf(Voice("kore", "Kore", "en", "US", null, "female", "Firm"))))
-        compose.onNodeWithText("Kore", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("Kore — en-US · female · Firm").performClick()
         assertThat(events).containsExactly("voice:kore")
     }
 }

@@ -7,6 +7,22 @@ Bring your own Gemini and Exa API keys; there is no backend.
 - Overnight build handoff: [PROGRESS.md](PROGRESS.md)
 - API verification results: [docs/verify.md](docs/verify.md)
 
+## How to try it on the phone
+
+1. Download the latest debug APK: open the newest **CI** run for the pull request (Actions tab),
+   artifact **purple-debug-apk** (a zip with `app-debug.apk`). Or with the GitHub CLI:
+   `gh run download --repo first-uninteresting-username/purple -n purple-debug-apk`.
+2. Install: `adb install -r app-debug.apk` (or open the APK on the phone and allow the install).
+   Every CI debug build is signed with the same public debug key, so later builds update in place.
+3. Open **Purple** → **Allow microphone and notifications**.
+4. **Settings: keys, model, voice** → paste your Gemini API key (AI Studio, billing-enabled
+   project) and save; "Key works" confirms it and loads the Live models and voices. Optionally add
+   an Exa key for web search.
+5. Back on the home screen tap **Talk**, or make Purple the default assistant (**Choose default
+   assistant** → Digital assistant app → Purple) and use the assistant gesture / long-press power.
+   GrapheneOS: enable the assistant gesture under Settings > System > Gestures.
+6. While a session runs, the notification has Mute and End; the session ends after 10 s of silence.
+
 ## Build and test
 
 Requires JDK 17+ and the Android SDK (compileSdk 37.1).

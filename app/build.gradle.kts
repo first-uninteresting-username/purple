@@ -13,8 +13,20 @@ android {
         applicationId = "io.github.first_uninteresting_username.purple"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
         versionName = "0.1.0"
+        // CI sets this so each debug APK installs over the last one (adb install -r).
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
+    }
+
+    signingConfigs {
+        // Shared, public debug key (tools/signing/debug.keystore, password "android") so every CI
+        // debug APK upgrades the previous one in place. Release signing comes from sops (later).
+        getByName("debug") {
+            storeFile = rootProject.file("tools/signing/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
