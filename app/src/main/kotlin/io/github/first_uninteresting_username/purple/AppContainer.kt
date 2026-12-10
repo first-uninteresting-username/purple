@@ -10,6 +10,7 @@ import io.github.first_uninteresting_username.purple.core.data.db.PurpleDatabase
 import io.github.first_uninteresting_username.purple.core.data.keys.AndroidKeystoreCipher
 import io.github.first_uninteresting_username.purple.core.data.keys.ApiKeyKind
 import io.github.first_uninteresting_username.purple.core.data.keys.ApiKeyStore
+import io.github.first_uninteresting_username.purple.core.data.settings.LockScreenScope
 import io.github.first_uninteresting_username.purple.core.data.settings.SettingsRepository
 import io.github.first_uninteresting_username.purple.core.data.settings.ThinkingDefault
 import io.github.first_uninteresting_username.purple.core.live.catalog.GeminiCatalog
@@ -51,6 +52,7 @@ import io.github.first_uninteresting_username.purple.core.tools.device.PhoneTool
 import io.github.first_uninteresting_username.purple.session.AndroidPhoneActions
 import io.github.first_uninteresting_username.purple.core.tools.memory.Memory
 import io.github.first_uninteresting_username.purple.session.AndroidDeviceActions
+import io.github.first_uninteresting_username.purple.session.DebugLog
 import io.github.first_uninteresting_username.purple.core.tools.screen.ScreenAccess
 import io.github.first_uninteresting_username.purple.core.tools.screen.ScreenContext
 import io.github.first_uninteresting_username.purple.core.tools.screen.ScreenTools
@@ -93,12 +95,27 @@ class AppContainer(private val context: Context) {
     @Volatile private var t3: T3Wiring? = null
     @Volatile private var sessionExa: ExaTools? = null
 
+    private fun io.github.first_uninteresting_username.purple.core.tools.Tool.requiringUnlock() = object : io.github.first_uninteresting_username.purple.core.tools.Tool {
+        override val spec = this@requiringUnlock.spec.copy(lockScreenAllowed = false)
+        override suspend fun invoke(args: kotlinx.serialization.json.JsonObject) = this@requiringUnlock.invoke(args)
+    }
+
+    /** Built-in tool names for the per-tool toggles in settings. */
+    val builtInToolNames: List<String> by lazy {
+        (memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + agentTools.all).map { it.spec.name } +
+            listOf("quick_search", "search", "read_url", "research", "t3_list_threads", "t3_read_thread", "t3_send_message", "t3_start_thread")
+    }
+
+    val debugLog = DebugLog()
+
     val mcp = McpServers(context.settingsStore, keys, http)
 
     private suspend fun registry(exa: ExaTools, mcpTools: List<io.github.first_uninteresting_username.purple.core.tools.Tool>): ToolRegistry {
         val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty() + memoryTools.all +
             screenTools.all + deviceTools.all + phoneTools.all + agentTools.all + mcpTools
-        return ToolRegistry(tools).withEnabled(settings.current().disabledTools.associateWith { false })
+        val s = settings.current()
+        val scoped = if (s.lockScreenScope == LockScreenScope.EVERYTHING_REQUIRES_UNLOCK) tools.map { it.requiringUnlock() } else tools
+        return ToolRegistry(scoped).withEnabled(s.disabledTools.associateWith { false })
     }
 
     init {
@@ -183,6 +200,7 @@ class AppContainer(private val context: Context) {
                 proactiveVideo = s.proactiveVideoDefault,
             ),
             silenceTimeout = s.silenceTimeoutSec?.seconds,
+            confirmations = s.confirmations,
         )
     }
 
@@ -207,6 +225,7 @@ class AppContainer(private val context: Context) {
             unlocker = unlocker,
             effects = effects,
             history = RoomHistoryStore(database.conversations()),
+            debug = debugLog,
         )
         return controller
     }
@@ -234,6 +253,8 @@ class AppContainer(private val context: Context) {
         backup = BackupService(database.conversations(), database.memories(), settings),
         files = context.contentResolver,
         mcp = mcp,
+        toolNames = builtInToolNames,
+        monthTotal = { costTracker.monthTotal() },
     )
 
     val t3Http = T3HttpClient(http)

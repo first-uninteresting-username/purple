@@ -72,7 +72,15 @@ class SettingsHolder(
     private val backup: BackupService? = null,
     private val files: ContentResolver? = null,
     private val mcp: io.github.first_uninteresting_username.purple.mcp.McpServers? = null,
+    private val toolNames: List<String> = emptyList(),
+    private val monthTotal: suspend () -> Double = { 0.0 },
 ) {
+    private val monthLabel = MutableStateFlow<String?>(null)
+
+    fun refreshCost() {
+        scope.launch { monthLabel.value = "$" + String.format(java.util.Locale.ROOT, "%.2f", monthTotal()) + " this month (Gemini + Exa)" }
+    }
+
     /** Loaded tool lists per MCP server id (name → allowed is derived from the config). */
     private val mcpTools = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     private val mcpStatus = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -151,8 +159,17 @@ class SettingsHolder(
         combine(local, mcpUi) { l, m -> l.copy(mcpServers = m) },
         settings.settings, keys.isSet(ApiKeyKind.GEMINI), keys.isSet(ApiKeyKind.EXA), memories.onStart { emit(emptyList()) },
     ) { l, s, gemini, exa, mem ->
-        l.copy(geminiKeySet = gemini, exaKeySet = exa, model = s.liveModel, voice = s.voice, retention = s.retention.name, memories = mem)
-    }.stateIn(scope, SharingStarted.Eagerly, SettingsUiState())
+        l.copy(
+            geminiKeySet = gemini, exaKeySet = exa, model = s.liveModel, voice = s.voice, retention = s.retention.name, memories = mem,
+            prefs = io.github.first_uninteresting_username.purple.feature.settings.GeneralPrefs(
+                language = s.language.orEmpty(), thinkingDefault = s.thinkingDefault.name, silenceTimeoutSec = s.silenceTimeoutSec,
+                confirmations = s.confirmations, everythingNeedsUnlock = s.lockScreenScope == io.github.first_uninteresting_username.purple.core.data.settings.LockScreenScope.EVERYTHING_REQUIRES_UNLOCK,
+                earcons = s.earcons, customInstructions = s.customInstructions, monthlyCapUsd = s.monthlyCapUsd, monthTotal = l.prefs.monthTotal,
+            ),
+            tools = toolNames.map { it to (it !in s.disabledTools) },
+        )
+    }.combine(monthLabel) { st, m -> st.copy(prefs = st.prefs.copy(monthTotal = m)) }
+        .stateIn(scope, SharingStarted.Eagerly, SettingsUiState())
 
     val actions = SettingsActions(
         onSaveGeminiKey = { key -> scope.launch { keys.set(ApiKeyKind.GEMINI, key); refreshCatalog() } },
@@ -176,6 +193,24 @@ class SettingsHolder(
         onRemoveMcpServer = { id -> scope.launch { mcp?.remove(id) } },
         onMcpServerEnabled = { id, on -> scope.launch { mcp?.setEnabled(id, on) } },
         onLoadMcpTools = ::loadMcpTools,
+        onPrefs = { p ->
+            scope.launch {
+                settings.update {
+                    it.copy(
+                        language = p.language.ifBlank { null },
+                        thinkingDefault = io.github.first_uninteresting_username.purple.core.data.settings.ThinkingDefault.valueOf(p.thinkingDefault),
+                        silenceTimeoutSec = p.silenceTimeoutSec,
+                        confirmations = p.confirmations,
+                        lockScreenScope = if (p.everythingNeedsUnlock) io.github.first_uninteresting_username.purple.core.data.settings.LockScreenScope.EVERYTHING_REQUIRES_UNLOCK
+                        else io.github.first_uninteresting_username.purple.core.data.settings.LockScreenScope.LIMITED,
+                        earcons = p.earcons,
+                        customInstructions = p.customInstructions,
+                        monthlyCapUsd = p.monthlyCapUsd,
+                    )
+                }
+            }
+        },
+        onToolEnabled = { name, on -> scope.launch { settings.update { it.copy(disabledTools = if (on) it.disabledTools - name else it.disabledTools + name) } } },
         onMcpToolAllowed = { id, tool, on -> scope.launch { mcp?.setToolAllowed(id, tool, on, mcpTools.value[id].orEmpty()) } },
         onExport = { pass -> pickExportFile(pass) },
         onImport = { pass -> pickImportFile(pass) },

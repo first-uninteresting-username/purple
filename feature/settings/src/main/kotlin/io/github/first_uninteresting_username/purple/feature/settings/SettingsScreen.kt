@@ -71,7 +71,28 @@ data class SettingsUiState(
     /** Purple's accessibility service is on. */
     val phoneControlOn: Boolean = false,
     val mcpServers: List<McpServerUi> = emptyList(),
+    val prefs: GeneralPrefs = GeneralPrefs(),
+    /** Built-in tools and whether each is on. */
+    val tools: List<Pair<String, Boolean>> = emptyList(),
 )
+
+/** The plain preferences of PLAN.md "Settings". */
+data class GeneralPrefs(
+    val language: String = "",
+    /** MINIMAL, LOW or MEDIUM. */
+    val thinkingDefault: String = "MINIMAL",
+    /** null = never end on silence. */
+    val silenceTimeoutSec: Int? = 10,
+    val confirmations: Boolean = true,
+    val everythingNeedsUnlock: Boolean = false,
+    val earcons: Boolean = true,
+    val customInstructions: String = "",
+    val monthlyCapUsd: Double? = null,
+    /** "$1.23 this month". */
+    val monthTotal: String? = null,
+)
+
+val SILENCE_CHOICES: List<Int?> = listOf(5, 10, 20, 30, 60, null)
 
 /** An MCP server in settings; [tools] = (name, allowed) once loaded. */
 data class McpServerUi(
@@ -127,6 +148,9 @@ data class SettingsActions(
     val onMcpServerEnabled: (String, Boolean) -> Unit = { _, _ -> },
     val onLoadMcpTools: (String) -> Unit = {},
     val onMcpToolAllowed: (serverId: String, tool: String, allowed: Boolean) -> Unit = { _, _, _ -> },
+    val onPrefs: (GeneralPrefs) -> Unit = {},
+    val onToolEnabled: (String, Boolean) -> Unit = { _, _ -> },
+    val onOpenDebug: () -> Unit = {},
     val onBack: () -> Unit = {},
 )
 
@@ -163,6 +187,10 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
         HorizontalDivider()
         VoiceSection(state.voice, state.voices, state.voicesLoading, state.preview, actions.onVoice, actions.onPreviewVoice)
         HorizontalDivider()
+        GeneralSection(state.prefs, actions.onPrefs)
+        HorizontalDivider()
+        ToolsSection(state.tools, actions.onToolEnabled)
+        HorizontalDivider()
         HistorySection(state.retention, actions.onRetention, actions.onDeleteAllHistory)
         HorizontalDivider()
         MemorySection(state.memories, actions.onDeleteMemory)
@@ -172,6 +200,79 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
         PhoneControlSection(state.phoneControlOn, actions.onOpenAccessibilitySettings, actions.onOpenAppInfo)
         HorizontalDivider()
         BackupSection(state.backupStatus, actions.onExport, actions.onImport)
+        HorizontalDivider()
+        TextButton(onClick = actions.onOpenDebug) { Text("Debug panel") }
+    }
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        androidx.compose.material3.Switch(checked = checked, onCheckedChange = onChange, modifier = Modifier.semantics { contentDescription = label })
+    }
+}
+
+@Composable
+private fun GeneralSection(p: GeneralPrefs, onPrefs: (GeneralPrefs) -> Unit) {
+    var language by remember(p.language) { mutableStateOf(p.language) }
+    var instructions by remember(p.customInstructions) { mutableStateOf(p.customInstructions) }
+    var cap by remember(p.monthlyCapUsd) { mutableStateOf(p.monthlyCapUsd?.toString().orEmpty()) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Conversation", style = MaterialTheme.typography.titleMedium)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(language, { language = it.trim() }, label = { Text("Language hint (e.g. pl-PL; empty = English)") }, singleLine = true, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onPrefs(p.copy(language = language)) }, enabled = language != p.language) { Text("Save") }
+        }
+        Text("Thinking by default", style = MaterialTheme.typography.bodyMedium)
+        listOf("MINIMAL" to "Fast (minimal)", "LOW" to "Low", "MEDIUM" to "Medium").forEach { (id, label) ->
+            ChoiceRow(label, selected = p.thinkingDefault == id) { onPrefs(p.copy(thinkingDefault = id)) }
+        }
+        Text("End after silence", style = MaterialTheme.typography.bodyMedium)
+        SILENCE_CHOICES.forEach { sec -> ChoiceRow(sec?.let { "$it s" } ?: "Never", selected = p.silenceTimeoutSec == sec) { onPrefs(p.copy(silenceTimeoutSec = sec)) } }
+        SwitchRow("Ask before sending, calling, deleting, paying", p.confirmations) { onPrefs(p.copy(confirmations = it)) }
+        SwitchRow("On the lock screen, everything needs unlock", p.everythingNeedsUnlock) { onPrefs(p.copy(everythingNeedsUnlock = it)) }
+        SwitchRow("Earcons", p.earcons) { onPrefs(p.copy(earcons = it)) }
+        Text(
+            "Google Search grounding: off until it's verified to work together with Purple's tools.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(instructions, { instructions = it }, label = { Text("Custom instructions") }, modifier = Modifier.fillMaxWidth())
+        TextButton(onClick = { onPrefs(p.copy(customInstructions = instructions)) }, enabled = instructions != p.customInstructions) { Text("Save instructions") }
+        Text("Cost", style = MaterialTheme.typography.titleMedium)
+        p.monthTotal?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                cap, { cap = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Monthly cap, USD (empty = off)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { onPrefs(p.copy(monthlyCapUsd = cap.toDoubleOrNull()?.takeIf { it > 0 })) }) { Text("Set") }
+        }
+    }
+}
+
+@Composable
+private fun ToolsSection(tools: List<Pair<String, Boolean>>, onToggle: (String, Boolean) -> Unit) {
+    if (tools.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("Tools", style = MaterialTheme.typography.titleMedium)
+        tools.forEach { (name, on) -> SwitchRow(name, on) { onToggle(name, it) } }
+    }
+}
+
+/** The debug panel: live event log (tool calls, tokens, latency, reconnects, costs). */
+@Composable
+fun DebugScreen(lines: List<String>, onClear: () -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Debug", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = onClear) { Text("Clear") }
+            TextButton(onClick = onBack) { Text("Done") }
+        }
+        if (lines.isEmpty()) Text("Nothing yet. Events appear here during a conversation.")
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(lines.reversed()) { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) }
+        }
     }
 }
 

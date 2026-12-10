@@ -38,6 +38,8 @@ class SettingsScreenTest {
         onImport = { events += "import:$it" },
         onAddMcpServer = { n, u, a -> events += "mcp:$n:$u:$a" },
         onMcpToolAllowed = { id, t, on -> events += "allow:$id:$t:$on" },
+        onPrefs = { events += "prefs:${it.silenceTimeoutSec}:${it.confirmations}" },
+        onToolEnabled = { n, on -> events += "tool:$n:$on" },
     )
 
     private fun show(state: SettingsUiState) = compose.setContent {
@@ -150,5 +152,14 @@ class SettingsScreenTest {
         compose.onNodeWithText("Server URL (https://…/mcp)").performScrollTo().performTextInput("https://home/mcp")
         compose.onNodeWithText("Add MCP server").performScrollTo().performClick()
         assertThat(events).containsExactly("mcp:Home:https://home/mcp:")
+    }
+
+    @Config(qualifiers = "w411dp-h4000dp")
+    @Test fun `general prefs and tool toggles`() {
+        show(SettingsUiState(tools = listOf("set_timer" to true)))
+        compose.onNodeWithText("Never").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Ask before sending, calling, deleting, paying").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("set_timer").performScrollTo().performClick()
+        assertThat(events).containsExactly("prefs:null:true", "prefs:10:false", "tool:set_timer:false").inOrder()
     }
 }

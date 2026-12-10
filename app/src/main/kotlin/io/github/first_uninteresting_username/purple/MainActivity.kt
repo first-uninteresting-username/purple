@@ -66,8 +66,17 @@ class MainActivity : ComponentActivity() {
                     var showHistory by rememberSaveable { mutableStateOf(false) }
                     val appSettings by container.settings.settings.collectAsStateWithLifecycle(initialValue = null)
                     var showSetup by rememberSaveable { mutableStateOf(false) }
+                    var showDebug by rememberSaveable { mutableStateOf(false) }
                     val needsSetup = appSettings?.onboardingDone == false
-                    if ((needsSetup || showSetup) && !showSettings && !showHistory) {
+                    if (showDebug) {
+                        val entries by container.debugLog.entries.collectAsStateWithLifecycle()
+                        val fmt = remember { java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss.SSS").withZone(java.time.ZoneId.systemDefault()) }
+                        BackHandler { showDebug = false }
+                        io.github.first_uninteresting_username.purple.feature.settings.DebugScreen(
+                            entries.map { "${fmt.format(java.time.Instant.ofEpochMilli(it.atMs))} ${it.kind}: ${it.text}" },
+                            onClear = container.debugLog::clear, onBack = { showDebug = false }, modifier = Modifier.safeDrawingPadding(),
+                        )
+                    } else if ((needsSetup || showSetup) && !showSettings && !showHistory) {
                         Onboarding(onDone = {
                             showSetup = false
                             lifecycleScope.launch { container.settings.update { it.copy(onboardingDone = true) } }
@@ -79,7 +88,7 @@ class MainActivity : ComponentActivity() {
                         BackHandler(enabled = state.selected == null) { showHistory = false }
                         HistoryScreen(state, actions, Modifier.safeDrawingPadding())
                     } else if (showSettings) {
-                        val settings = remember { container.newSettingsHolder(lifecycleScope).also { it.refreshCatalog(); it.checkExaKey(); it.refreshT3() } }
+                        val settings = remember { container.newSettingsHolder(lifecycleScope).also { it.refreshCatalog(); it.checkExaKey(); it.refreshT3(); it.refreshCost() } }
                         var backupPass by remember { mutableStateOf("") }
                         val exportFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
                             uri?.let { settings.exportTo(it, backupPass) }
@@ -96,6 +105,7 @@ class MainActivity : ComponentActivity() {
                             state,
                             settings.actions.copy(
                                 onBack = { showSettings = false },
+                                onOpenDebug = { showDebug = true },
                                 onOpenAccessibilitySettings = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                                 onOpenAppInfo = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null))) },
                             ),

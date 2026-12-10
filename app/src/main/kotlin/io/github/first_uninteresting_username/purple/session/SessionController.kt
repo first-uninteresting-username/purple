@@ -31,6 +31,7 @@ import io.github.first_uninteresting_username.purple.core.tools.LockStateSource
 import io.github.first_uninteresting_username.purple.core.tools.ToolCall
 import io.github.first_uninteresting_username.purple.core.tools.ToolDispatcher
 import io.github.first_uninteresting_username.purple.core.tools.ToolRegistry
+import io.github.first_uninteresting_username.purple.core.tools.SessionToolPolicy
 import io.github.first_uninteresting_username.purple.core.tools.ToolObserver
 import io.github.first_uninteresting_username.purple.core.tools.ToolPresentation
 import io.github.first_uninteresting_username.purple.core.tools.Unlocker
@@ -65,7 +66,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** What a session is opened with; [silenceTimeout] null = never end on silence. */
-data class SessionConfig(val input: SetupInput, val silenceTimeout: Duration?)
+data class SessionConfig(
+    val input: SetupInput,
+    val silenceTimeout: Duration?,
+    /** Settings → Confirmations off: side-effect tools don't ask (the model can still force a prompt). */
+    val confirmations: Boolean = true,
+)
 
 /** Thrown by the config provider when the session can't start (no key…); shown as the error. */
 class SessionSetupException(val reason: ErrorReason, message: String) : Exception(message)
@@ -89,6 +95,8 @@ class SessionController(
     private val retryDelays: List<Duration> = listOf(500.milliseconds, 1.seconds, 2.seconds, 4.seconds),
     /** Conversation history (null = not recorded, e.g. in tests). */
     private val history: HistoryStore? = null,
+    /** Debug panel log (settings). */
+    private val debug: DebugLog? = null,
 ) {
     private data class Extras(
         val captions: List<CaptionLine> = emptyList(),
@@ -289,6 +297,7 @@ class SessionController(
                     lockState = lockState,
                     observer = toolObserver,
                     caps = { CapabilityProfile.forModel(cfg.input.model).toolCaps(thinking) },
+                    policy = SessionToolPolicy(skipConfirmations = !cfg.confirmations),
                 )
                 this@SessionController.dispatcher = dispatcher
                 audio.start()
@@ -357,13 +366,25 @@ class SessionController(
             is SessionSignal.Reconnecting -> dispatch(
                 SessionEvent.ConnectionInterrupted(if (signal.cause == ReconnectCause.Dropped) InterruptCause.NetworkLost else InterruptCause.GoAway),
             )
-            SessionSignal.Reconnected -> dispatch(SessionEvent.SetupComplete)
-            is SessionSignal.Failed -> fail(SessionMessages.reason(signal.failure), null)
+            SessionSignal.Reconnected -> { debug?.add("live", "reconnected"); dispatch(SessionEvent.SetupComplete) }
+            is SessionSignal.Failed -> { debug?.add("error", "failed: ${signal.failure}"); fail(SessionMessages.reason(signal.failure), null) }
             SessionSignal.Ended -> dispatch(SessionEvent.Closed)
         }
     }
 
     private fun onEvent(e: LiveEvent, session: ResilientLiveSession, dispatcher: ToolDispatcher, cfg: SessionConfig) {
+        debug?.let { d ->
+            when (e) {
+                LiveEvent.SetupComplete -> d.add("live", "setup complete (${cfg.input.model})")
+                LiveEvent.Interrupted -> d.add("live", "interrupted")
+                is LiveEvent.TurnComplete -> d.add("live", "turn complete" + (e.idle?.let { " idle=$it" } ?: ""))
+                is LiveEvent.GoAway -> d.add("live", "goAway, time left ${e.timeLeft}")
+                is LiveEvent.ToolCalls -> e.calls.forEach { d.add("tool", "call ${it.name} ${it.args.toString().take(120)}") }
+                is LiveEvent.ToolCallsCancelled -> d.add("tool", "cancelled ${e.ids}")
+                is LiveEvent.Usage -> d.add("usage", "prompt ${e.usage.promptTokens} (${e.usage.promptByModality}), response ${e.usage.responseTokens}, thoughts ${e.usage.thoughtsTokens}")
+                else -> Unit
+            }
+        }
         when (e) {
             LiveEvent.SetupComplete -> {
                 connectedOnce = true
@@ -408,6 +429,7 @@ class SessionController(
     private fun runTool(call: ToolCall, session: ResilientLiveSession, dispatcher: ToolDispatcher) {
         val rec = recorder
         rec?.toolStarted(call.id, call.name, call.args.toString())
+        val started = System.currentTimeMillis()
         val job = scope.launch(start = CoroutineStart.LAZY) {
             var status = ToolCallStatus.CANCELLED
             var result: String? = null
@@ -423,6 +445,7 @@ class SessionController(
                 session.sendToolResponses(listOf(response))
             } finally {
                 rec?.toolFinished(call.id, status, result)
+                debug?.add("tool", "${call.name} → $status in ${System.currentTimeMillis() - started} ms")
                 toolJobs.remove(call.id)
                 dispatch(SessionEvent.ToolFinished(call.id))
             }
@@ -443,6 +466,7 @@ class SessionController(
         )
         val cost = runCatching { tracker.geminiCost(model, sample) }.getOrDefault(0.0)
         extras.update { it.copy(costUsd = it.costUsd + cost) }
+        debug?.add("cost", "gemini +$" + String.format(java.util.Locale.ROOT, "%.5f", cost))
         scope.launch {
             runCatching { tracker.recordGemini(recorder?.id, model, sample) }.getOrNull()?.let(::onCap)
         }
