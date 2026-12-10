@@ -17,20 +17,31 @@ class AgentToolsTest {
         UiNode(4, "ImageButton", description = "Send", clickable = true),
     )))
 
-    private class Fake(val snap: UiSnapshot) : PhoneControl {
+    private class Fake(var snap: UiSnapshot) : PhoneControl {
         override var available = true
         val log = mutableListOf<String>()
+        /** Snapshots returned after a scroll action / a swipe (null = the screen doesn't change). */
+        var afterScroll: UiSnapshot? = null
+        var afterSwipe: UiSnapshot? = null
+        var shot: ScreenShot? = null
+        var prepared = 0
         override suspend fun snapshot() = snap
         override suspend fun tap(node: UiNode) = true.also { log += "tap:${node.id}" }
+        override suspend fun tapAt(x: Int, y: Int) = true.also { log += "tapAt:$x,$y" }
+        override suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long) =
+            true.also { log += "swipe:$x1,$y1>$x2,$y2"; afterSwipe?.let { snap = it } }
         override suspend fun type(node: UiNode, text: String) = true.also { log += "type:${node.id}:$text" }
-        override suspend fun scroll(node: UiNode?, forward: Boolean) = true.also { log += "scroll:${node?.id}:$forward" }
+        override suspend fun scroll(node: UiNode, forward: Boolean) = true.also { log += "scroll:${node.id}:$forward"; afterScroll?.let { snap = it } }
         override suspend fun global(action: GlobalAction) = true.also { log += "global:${action.wire}" }
+        override suspend fun screenshot() = shot
+        override suspend fun beforeActing() { prepared++ }
         override fun acting(node: UiNode?) { log += "acting:${node?.id}" }
     }
 
     private val fake = Fake(snap)
     private val stop = AgentStop()
-    private val tools = AgentTools(fake, stop, settleMs = 0)
+    private val sent = mutableListOf<ByteArray>()
+    private val tools = AgentTools(fake, stop, sendImage = { sent += it; true }, settleMs = 0)
     private fun args(vararg kv: Pair<String, String>) = JsonObject(kv.associate { it.first to JsonPrimitive(it.second) })
 
     @Test fun `all agent tools act and need unlock, only tap_confirmed confirms`() {
@@ -66,5 +77,72 @@ class AgentToolsTest {
         assertThat((tools.tap.invoke(args("id" to "99")) as ToolResult.Error).message).contains("isn't on the screen")
         fake.available = false
         assertThat((tools.readScreen.invoke(JsonObject(emptyMap())) as ToolResult.Error).message).contains("accessibility")
+    }
+
+    private fun list(id: Int, l: Int, t: Int, r: Int, b: Int, vararg items: String) =
+        UiNode(id, "RecyclerView", scrollable = true, bounds = intArrayOf(l, t, r, b),
+            children = items.mapIndexed { i, text -> UiNode(id * 10 + i, "TextView", text = text) })
+
+    private fun feed(vararg items: String) = UiSnapshot("app", UiNode(1, "FrameLayout", bounds = intArrayOf(0, 0, 1000, 2000), children = listOf(
+        list(2, 0, 100, 1000, 300, "chip a", "chip b"), // small horizontal carousel
+        list(3, 0, 300, 1000, 2000, *items),            // the main feed
+    )))
+
+    @Test fun `scroll without id picks the main list, not the first carousel`() = runTest {
+        fake.snap = feed("one", "two")
+        fake.afterScroll = feed("three", "four")
+        val r = tools.scroll.invoke(args("direction" to "down")) as ToolResult.Ok
+        assertThat(fake.log).contains("scroll:3:true")
+        assertThat(r.value["screen"]!!.jsonPrimitive.content).contains("three")
+        assertThat(fake.prepared).isGreaterThan(0)
+    }
+
+    @Test fun `scroll falls back to a swipe over the list when the action moves nothing`() = runTest {
+        fake.snap = feed("one", "two")
+        fake.afterSwipe = feed("three", "four")
+        tools.scroll.invoke(args("direction" to "down")) as ToolResult.Ok
+        // Finger moves up over the feed (300..2000): from 3/4 to 1/4 of its height.
+        assertThat(fake.log).contains("swipe:500,1575>500,725")
+        fake.log.clear()
+        fake.afterSwipe = null
+        val e = tools.scroll.invoke(args("direction" to "up")) as ToolResult.Error
+        assertThat(e.message).contains("didn't change")
+        assertThat(fake.log).contains("swipe:500,725>500,1575")
+    }
+
+    @Test fun `look_at_screen sends the screenshot and x,y map onto its window`() = runTest {
+        fake.shot = ScreenShot(byteArrayOf(1, 2, 3), intArrayOf(0, 100, 1081, 2101))
+        val r = tools.lookAtScreen.invoke(JsonObject(emptyMap())) as ToolResult.Ok
+        assertThat(r.value["screenshot"]!!.jsonPrimitive.content).contains("sent")
+        assertThat(sent).hasSize(1)
+        tools.tap.invoke(args("x" to "500", "y" to "0"))
+        tools.swipe.invoke(args("x1" to "0", "y1" to "1000", "x2" to "1000", "y2" to "1000"))
+        assertThat(fake.log).containsAtLeast("tapAt:540,100", "swipe:0,2100>1080,2100").inOrder()
+    }
+
+    @Test fun `screenshot refused and missing coordinates are explained`() = runTest {
+        assertThat((tools.lookAtScreen.invoke(JsonObject(emptyMap())) as ToolResult.Error).message).contains("block screenshots")
+        assertThat((tools.tap.invoke(args("x" to "10")) as ToolResult.Error).message).contains("x and y")
+    }
+
+    @Test fun `tap_confirmed accepts a point`() = runTest {
+        tools.tapConfirmed.invoke(args("x" to "0", "y" to "0", "what" to "pay"))
+        assertThat(fake.log).contains("tapAt:0,0")
+    }
+
+    @Test fun `type_text without id uses the focused field`() = runTest {
+        fake.snap = UiSnapshot("app", UiNode(1, "FrameLayout", children = listOf(
+            UiNode(2, "EditText", editable = true), UiNode(3, "EditText", editable = true, focused = true),
+        )))
+        tools.typeText.invoke(args("text" to "hi"))
+        assertThat(fake.log).contains("type:3:hi")
+    }
+
+    @Test fun `sparse screens hint at look_at_screen`() = runTest {
+        fake.snap = UiSnapshot("game", UiNode(1, "SurfaceView"))
+        val r = tools.readScreen.invoke(JsonObject(emptyMap())) as ToolResult.Ok
+        assertThat(r.value["hint"]!!.jsonPrimitive.content).contains("look_at_screen")
+        val full = tools.readScreen.let { fake.snap = snap; it.invoke(JsonObject(emptyMap())) } as ToolResult.Ok
+        assertThat(full.value["hint"]).isNull()
     }
 }

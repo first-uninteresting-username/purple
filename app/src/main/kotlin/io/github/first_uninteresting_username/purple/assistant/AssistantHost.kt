@@ -20,12 +20,23 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import android.os.Bundle
+import android.os.SystemClock
+import io.github.first_uninteresting_username.purple.a11yservice.PurpleAccessibilityService
+import io.github.first_uninteresting_username.purple.core.live.state.ToolActivity
+import io.github.first_uninteresting_username.purple.core.vision.FrameGate
+import io.github.first_uninteresting_username.purple.core.vision.jpeg
 
 /**
  * Owns the one [SessionController] of the process, so a session outlives the assistant window
@@ -73,6 +84,7 @@ class AssistantHost(private val context: Context, private val container: AppCont
     }
 
     init {
+        scope.launch { watchActing() }
         scope.launch {
             controller.state.map { it.phase != Phase.Idle }.distinctUntilChanged().collect { active ->
                 if (active) onSessionActive() else onSessionIdle()
@@ -108,10 +120,121 @@ class AssistantHost(private val context: Context, private val container: AppCont
         scope.launch { if (ensurePermissions(android.Manifest.permission.CAMERA)) controller.setCamera(true) }
     }
 
-    /** Share screen button: consent every time, then the foreground service captures. */
+    /** Share screen button. */
     fun setScreenShare(on: Boolean) {
-        if (on) context.startActivity(Intent(context, ScreenShareActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        else SessionForegroundService.stopSharing(context)
+        scope.launch { shareScreen(on) }
+    }
+
+    private var shareJob: Job? = null
+
+    /**
+     * Continuous screen sharing. With Purple's accessibility service on, frames are screenshots of
+     * the app window (no system prompt, Purple's own sheet isn't in them); otherwise falls back to
+     * MediaProjection, which asks every time. Returns why it can't, or null.
+     */
+    suspend fun shareScreen(on: Boolean): String? {
+        if (!on) {
+            shareJob?.cancel()
+            shareJob = null
+            SessionForegroundService.stopSharing(context)
+            controller.setScreenSharing(false)
+            return null
+        }
+        if (!controller.state.value.phase.isLive) return "No conversation is running."
+        if (shareJob?.isActive == true) return null
+        if (!PurpleAccessibilityService.Bridge.available) {
+            context.startActivity(Intent(context, ScreenShareActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return null
+        }
+        controller.setScreenSharing(true)
+        shareJob = scope.launch {
+            val gate = FrameGate()
+            try {
+                while (isActive) {
+                    val started = SystemClock.elapsedRealtime()
+                    PurpleAccessibilityService.Bridge.captureAppWindow()?.let { (bitmap, _) ->
+                        val pixels = IntArray(bitmap.width * bitmap.height)
+                        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                        if (gate.offer(SystemClock.elapsedRealtime(), FrameGate.signature(pixels, bitmap.width, bitmap.height))) {
+                            controller.onVideoFrame(jpeg(bitmap, 0))
+                        }
+                        bitmap.recycle()
+                    }
+                    delay((1000 - (SystemClock.elapsedRealtime() - started)).coerceAtLeast(200))
+                }
+            } finally {
+                controller.setScreenSharing(false)
+            }
+        }
+        return null
+    }
+
+    // The sheet while phone control acts (PLAN.md "Phone control"): it collapses to a small pill
+    // (accessibility overlay) so taps and gestures reach the app, and comes back when the agent is
+    // done or needs a confirmation.
+
+    /** The window showing the sheet right now (the assistant session or TalkActivity). */
+    interface SheetWindow {
+        /** Hides the sheet; the session keeps running. */
+        fun collapse()
+    }
+
+    @Volatile private var sheet: SheetWindow? = null
+    @Volatile private var sheetFromAssistant = true
+    @Volatile private var collapsed = false
+
+    fun sheetShown(window: SheetWindow, fromAssistant: Boolean) {
+        sheet = window
+        sheetFromAssistant = fromAssistant
+        if (collapsed) {
+            collapsed = false
+            PurpleAccessibilityService.Bridge.hideOverlay()
+        }
+    }
+
+    fun sheetGone(window: SheetWindow) {
+        if (sheet === window) sheet = null
+    }
+
+    /** Before each agent step: get the sheet out of the way (no-op when it isn't showing). */
+    suspend fun collapseForActing() {
+        val window = sheet ?: return
+        withContext(Dispatchers.Main) {
+            collapsed = true
+            window.collapse()
+            PurpleAccessibilityService.Bridge.showOverlay { c -> ActingPill.view(c, controller, onExpand = ::restoreSheet, onStop = { container.stopAgent(); restoreSheet() }) }
+        }
+        delay(350) // the window animates out before the agent reads or touches the screen
+    }
+
+    /** Brings the sheet back after acting (or when the pill is tapped). */
+    fun restoreSheet() {
+        if (!collapsed) return
+        collapsed = false
+        scope.launch(Dispatchers.Main) {
+            PurpleAccessibilityService.Bridge.hideOverlay()
+            if (!controller.state.value.phase.isLive) return@launch
+            val service = PurpleInteractionService.instance
+            if (sheetFromAssistant && service != null) {
+                service.showSession(Bundle().apply { putBoolean(PurpleSession.EXTRA_RESTORE, true) }, 0)
+            } else {
+                context.startActivity(Intent(context, TalkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+    }
+
+    /** Restore when no agent step ran for a moment, or a confirmation needs the sheet. */
+    private suspend fun watchActing() {
+        controller.state.map { s -> (s.confirmation != null) to s.tools.values.any { it == ToolActivity.Acting } }
+            .distinctUntilChanged()
+            .collectLatest { (confirming, acting) ->
+                if (!collapsed) return@collectLatest
+                if (confirming) { restoreSheet(); return@collectLatest }
+                if (!acting) {
+                    delay(2500)
+                    restoreSheet()
+                }
+            }
     }
 
     /** What was on screen at the last invoke (assist data); kept only for the running session. */
@@ -135,6 +258,12 @@ class AssistantHost(private val context: Context, private val container: AppCont
 
     private fun onSessionIdle() {
         screen = null
+        shareJob?.cancel()
+        shareJob = null
+        if (collapsed) {
+            collapsed = false
+            scope.launch(Dispatchers.Main) { PurpleAccessibilityService.Bridge.hideOverlay() }
+        }
         SessionForegroundService.stop(context)
         container.onSessionIdle()
         if (receiverRegistered) {

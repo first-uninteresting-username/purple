@@ -19,13 +19,20 @@ data class AudioFocusState(
     val outputVolume: Float = 1f,
     /** A call is ringing or active: end the assistant session. Sticky. */
     val endSession: Boolean = false,
+    /**
+     * Another app took focus for good (e.g. music the user asked for started). Purple keeps
+     * talking and asks for focus again with its next reply, so it never goes mute for the rest of
+     * the session waiting for a Gain that won't come.
+     */
+    val focusLost: Boolean = false,
 )
 
 /**
  * Audio focus decisions (PLAN.md "Audio & lifecycle"). Purple requests
- * `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, so other media ducks under the assistant. When someone
- * else needs focus we pause our output (keeping the mic open); a ringing or active call (also a
- * VoIP call in another app) ends the session.
+ * `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, so other media ducks under the assistant. A short
+ * interruption (navigation prompt…) pauses our output (keeping the mic open); a permanent loss
+ * (another app starts playing) doesn't: focus is requested again at the next reply. A ringing or
+ * active call (also a VoIP call in another app) ends the session.
  */
 class AudioFocusPolicy {
     var state: AudioFocusState = AudioFocusState()
@@ -35,9 +42,10 @@ class AudioFocusPolicy {
         if (state.endSession) return state
         state = when (input) {
             is FocusInput.Focus -> when (input.change) {
-                FocusChange.Gain -> state.copy(outputPaused = false, outputVolume = 1f)
+                FocusChange.Gain -> state.copy(outputPaused = false, outputVolume = 1f, focusLost = false)
                 FocusChange.LossTransientCanDuck -> state.copy(outputPaused = false, outputVolume = DUCK_VOLUME)
-                FocusChange.LossTransient, FocusChange.Loss -> state.copy(outputPaused = true)
+                FocusChange.LossTransient -> state.copy(outputPaused = true)
+                FocusChange.Loss -> state.copy(outputPaused = false, outputVolume = 1f, focusLost = true)
             }
             is FocusInput.Mode -> when (input.mode) {
                 PhoneMode.Normal -> state

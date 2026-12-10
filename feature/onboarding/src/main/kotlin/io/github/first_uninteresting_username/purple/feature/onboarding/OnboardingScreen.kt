@@ -26,7 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
-enum class StepId { GeminiKey, ExaKey, Microphone, DefaultAssistant, Gesture, RestrictedSettings, PhoneControl, CostCap }
+enum class StepId { GeminiKey, ExaKey, Microphone, DefaultAssistant, Gesture, RestrictedSettings, PhoneControl, NotificationAccess, CostCap }
 
 /** One checklist row (PLAN.md "Onboarding"). [status] e.g. "Key works", "Checking…", an error. */
 data class Step(val id: StepId, val done: Boolean, val optional: Boolean, val status: String? = null)
@@ -45,6 +45,7 @@ data class OnboardingActions(
     val onOpenSystemSettings: () -> Unit = {},
     val onOpenAppInfo: () -> Unit = {},
     val onOpenAccessibility: () -> Unit = {},
+    val onOpenNotificationAccess: () -> Unit = {},
     val onSetCap: (Double?) -> Unit = {},
     val onFinish: () -> Unit = {},
 )
@@ -107,7 +108,7 @@ private fun Body(step: Step, a: OnboardingActions) {
         }
         StepId.RestrictedSettings -> {
             Text(
-                "Sideloaded apps need this before phone control can be switched on: App info → ⋮ → Allow restricted settings.",
+                "Sideloaded apps need this before phone control or notification access can be switched on: App info → ⋮ → Allow restricted settings.",
                 style = MaterialTheme.typography.bodySmall,
             )
             Button(onClick = a.onOpenAppInfo) { Text("Open App info") }
@@ -115,6 +116,13 @@ private fun Body(step: Step, a: OnboardingActions) {
         StepId.PhoneControl -> {
             Text("Lets Purple tap and type in other apps when you ask; side effects always ask first.", style = MaterialTheme.typography.bodySmall)
             Button(onClick = a.onOpenAccessibility) { Text("Open Accessibility") }
+        }
+        StepId.NotificationAccess -> {
+            Text(
+                "Lets Purple read your notifications from all apps and see and control what's playing, only when you ask it to.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Button(onClick = a.onOpenNotificationAccess) { Text("Open Notification access") }
         }
         StepId.CostCap -> {
             var cap by remember { mutableStateOf("") }
@@ -153,6 +161,7 @@ fun title(id: StepId) = when (id) {
     StepId.Gesture -> "Assistant gesture"
     StepId.RestrictedSettings -> "Allow restricted settings"
     StepId.PhoneControl -> "Phone control"
+    StepId.NotificationAccess -> "Notification access"
     StepId.CostCap -> "Monthly cost cap"
 }
 
@@ -161,6 +170,7 @@ object Checklist {
     data class Facts(
         val geminiOk: Boolean, val geminiStatus: String?, val exaOk: Boolean, val exaStatus: String?,
         val mic: Boolean, val assistant: Boolean, val gestureConfirmed: Boolean, val phoneControl: Boolean, val cap: Double?,
+        val notificationAccess: Boolean = false,
     )
 
     fun steps(f: Facts) = listOf(
@@ -169,8 +179,9 @@ object Checklist {
         Step(StepId.Microphone, f.mic, optional = false),
         Step(StepId.DefaultAssistant, f.assistant, optional = true),
         Step(StepId.Gesture, f.gestureConfirmed, optional = true),
-        Step(StepId.RestrictedSettings, f.phoneControl, optional = true),
+        Step(StepId.RestrictedSettings, f.phoneControl || f.notificationAccess, optional = true),
         Step(StepId.PhoneControl, f.phoneControl, optional = true),
+        Step(StepId.NotificationAccess, f.notificationAccess, optional = true),
         Step(StepId.CostCap, f.cap != null, optional = true, status = f.cap?.let { "Cap: \$" + "%.2f".format(java.util.Locale.ROOT, it) }),
     )
 }

@@ -15,6 +15,7 @@ import io.github.first_uninteresting_username.purple.core.live.session.SessionSi
 import io.github.first_uninteresting_username.purple.core.live.session.SetupBuilder
 import io.github.first_uninteresting_username.purple.core.live.session.SetupInput
 import io.github.first_uninteresting_username.purple.core.live.session.ThinkingLevel
+import io.github.first_uninteresting_username.purple.core.live.session.ThinkingToggle
 import io.github.first_uninteresting_username.purple.core.live.state.ConfirmationRequest
 import io.github.first_uninteresting_username.purple.core.live.state.EndCause
 import io.github.first_uninteresting_username.purple.core.live.state.ErrorReason
@@ -64,6 +65,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What a session is opened with; [silenceTimeout] null = never end on silence. */
 data class SessionConfig(
@@ -104,6 +106,9 @@ class SessionController(
         val errorDetail: String? = null,
         val muted: Boolean = false,
         val thinkingHarder: Boolean = false,
+        /** Level in effect, for the toggle's label; [thinkingAvailable] = it can go higher. */
+        val thinkingLabel: String = ThinkingToggle.label(null),
+        val thinkingAvailable: Boolean = false,
         val sources: List<SourceCard> = emptyList(),
         /** Gemini + Exa spend of this session, USD. */
         val costUsd: Double = 0.0,
@@ -233,17 +238,49 @@ class SessionController(
         confirmations.remove(id)?.complete(decision)
     }
 
-    /** "Think harder": LOW for the rest of the session; off returns to the configured default. */
+    /** "Think harder": one level above the configured default for the session; off returns to the default. */
     fun thinkHarder(on: Boolean) {
         val session = live ?: return
         val cfg = current ?: return
         val profile = CapabilityProfile.forModel(cfg.input.model)
-        val level = if (on) ThinkingLevel.LOW else cfg.input.thinking
+        val level = if (on) ThinkingToggle.harder(cfg.input.thinking, profile) ?: return else cfg.input.thinking
         if (!profile.supportsThinking(level)) return
         thinking = level
         val tools = SetupBuilder.tools(cfg.input.registry, locked, level, cfg.input.googleGrounding, profile)
         session.changeThinking(level, tools) { captions.history() }
-        extras.update { it.copy(thinkingHarder = on) }
+        extras.update { it.copy(thinkingHarder = on, thinkingLabel = ThinkingToggle.label(level)) }
+    }
+
+    @Volatile private var endJob: Job? = null
+
+    /**
+     * end_conversation: close once the model's goodbye has been spoken (its turn is over and the
+     * speaker is quiet). If the user starts talking again, the conversation stays open.
+     */
+    fun endAfterReply() {
+        endJob?.cancel()
+        endJob = scope.launch {
+            delay(300) // the tool response goes out; the goodbye starts
+            val close = withTimeoutOrNull(10.seconds) { goodbyeSpoken() } ?: true
+            if (close) end()
+        }
+    }
+
+    /** true once the model's turn is over and the speaker has been quiet for a moment; false if the user speaks. */
+    private suspend fun goodbyeSpoken(): Boolean {
+        var result: Boolean? = null
+        while (result == null) {
+            val p = state.value.phase
+            if (p == Phase.UserSpeaking) {
+                result = false
+            } else if (p == Phase.Listening && state.value.tools.isEmpty() && audio.outputLevel.value < QUIET) {
+                delay(600)
+                if (state.value.phase == Phase.Listening && audio.outputLevel.value < QUIET) result = true
+            } else {
+                delay(100)
+            }
+        }
+        return result == true
     }
 
     /** Keyguard shown/dismissed mid-session: swap to the tool set allowed in that state. */
@@ -283,6 +320,13 @@ class SessionController(
             fail(ErrorReason.Unknown, e.message); return
         }
         current = cfg
+        val profile = CapabilityProfile.forModel(cfg.input.model)
+        extras.update {
+            it.copy(
+                thinkingLabel = ThinkingToggle.label(cfg.input.thinking),
+                thinkingAvailable = ThinkingToggle.harder(cfg.input.thinking, profile) != null,
+            )
+        }
         recorder = history?.let { ConversationRecorder(scope, it, cfg.input.model) }
         locked = cfg.input.locked
         thinking = cfg.input.thinking
@@ -311,6 +355,8 @@ class SessionController(
                 coroutineContext.cancelChildren()
             }
         } finally {
+            endJob?.cancel()
+            endJob = null
             captions.finish()
             recorder?.end()
             recorder = null
@@ -560,6 +606,8 @@ class SessionController(
         confirmation = s.confirmation?.summary,
         muted = x.muted,
         thinkingHarder = x.thinkingHarder,
+        thinkingLabel = x.thinkingLabel,
+        thinkingAvailable = x.thinkingAvailable,
         cost = ExaWiring.costLabel(x.costUsd),
         card = x.card,
         cameraOn = x.cameraOn,
@@ -576,5 +624,7 @@ class SessionController(
         /** Up to 5 s of speech said while connecting is sent once the session is up. */
         const val PRE_ROLL_BYTES = 16_000 * 2 * 5
         const val MAX_SOURCES = 8
+        /** Output level under which the model counts as silent (end_conversation waits for it). */
+        const val QUIET = 0.02f
     }
 }

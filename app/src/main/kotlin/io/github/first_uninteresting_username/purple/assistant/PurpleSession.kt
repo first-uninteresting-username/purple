@@ -28,7 +28,8 @@ import io.github.first_uninteresting_username.purple.ui.PurpleTheme
  * The assistant window: the sheet over the current app. Showing it starts a session; hiding it
  * (tap outside, home) leaves the session running in [SessionForegroundService].
  */
-class PurpleSession(context: Context) : VoiceInteractionSession(context), LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
+class PurpleSession(context: Context) : VoiceInteractionSession(context), LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner,
+    AssistantHost.SheetWindow {
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedState = SavedStateRegistryController.create(this)
     override val lifecycle: Lifecycle get() = lifecycleRegistry
@@ -56,14 +57,19 @@ class PurpleSession(context: Context) : VoiceInteractionSession(context), Lifecy
 
     override fun onPrepareShow(args: Bundle?, showFlags: Int) {
         super.onPrepareShow(args, showFlags)
-        host.screen = null // a new invoke captures a new screen
+        // A new invoke captures a new screen; bringing the sheet back after phone control doesn't.
+        if (args?.getBoolean(EXTRA_RESTORE) != true) host.screen = null
     }
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        host.sheetShown(this, fromAssistant = true)
         host.controller.start()
     }
+
+    /** Phone control is acting: get out of the way (the session keeps running). */
+    override fun collapse() = hide()
 
     /** Assist data (PLAN.md "Screen context"): kept locally; sent only through view_screen. */
     override fun onHandleAssist(state: AssistState) {
@@ -86,11 +92,18 @@ class PurpleSession(context: Context) : VoiceInteractionSession(context), Lifecy
     )
 
     override fun onHide() {
+        host.sheetGone(this)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         super.onHide()
     }
 
+    companion object {
+        /** showSession arg: the sheet comes back after phone control (not a new invoke). */
+        const val EXTRA_RESTORE = "io.github.first_uninteresting_username.purple.RESTORE"
+    }
+
     override fun onDestroy() {
+        host.sheetGone(this)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         viewModelStore.clear()
         super.onDestroy()

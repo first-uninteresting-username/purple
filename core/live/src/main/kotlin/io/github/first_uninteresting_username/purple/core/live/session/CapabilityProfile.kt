@@ -51,6 +51,26 @@ data class CapabilityProfile(
     }
 }
 
+/**
+ * The sheet's thinking toggle: off = the configured default, on = one level above it (so it
+ * always changes something). [label] is what the toggle shows.
+ */
+object ThinkingToggle {
+    /** The level "Think harder" switches to from [default]; null = the model can't go higher. */
+    fun harder(default: ThinkingLevel?, profile: CapabilityProfile): ThinkingLevel? {
+        val order = listOf(ThinkingLevel.LOW, ThinkingLevel.MEDIUM, ThinkingLevel.HIGH)
+        val from = default ?: ThinkingLevel.MINIMAL
+        return order.firstOrNull { it.ordinal > from.ordinal && it in profile.thinkingLevels }
+    }
+
+    fun label(level: ThinkingLevel?): String = when (level) {
+        null, ThinkingLevel.MINIMAL -> "Fast"
+        ThinkingLevel.LOW -> "Think: low"
+        ThinkingLevel.MEDIUM -> "Think: medium"
+        ThinkingLevel.HIGH -> "Think: high"
+    }
+}
+
 /** How to move a running session to another thinking level (docs/verify.md (b)). */
 enum class ThinkingSwitch {
     /** Same mode (MINIMAL↔omitted, or among LOW/MEDIUM/HIGH): reconnect with the resumption handle. */

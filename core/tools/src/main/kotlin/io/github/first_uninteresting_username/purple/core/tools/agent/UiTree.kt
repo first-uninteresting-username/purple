@@ -18,6 +18,8 @@ data class UiNode(
 ) {
     val centerX get() = (bounds[0] + bounds[2]) / 2
     val centerY get() = (bounds[1] + bounds[3]) / 2
+    val width get() = bounds[2] - bounds[0]
+    val height get() = bounds[3] - bounds[1]
 
     override fun equals(other: Any?) = other is UiNode && other.id == id && other.text == text && other.children == children
     override fun hashCode() = id
@@ -28,6 +30,12 @@ data class UiSnapshot(val packageName: String?, val root: UiNode) {
     fun find(id: Int): UiNode? {
         fun walk(n: UiNode): UiNode? = if (n.id == id) n else n.children.firstNotNullOfOrNull(::walk)
         return walk(root)
+    }
+
+    /** Every node, depth first. */
+    fun all(): List<UiNode> = buildList {
+        fun walk(n: UiNode) { add(n); n.children.forEach(::walk) }
+        walk(root)
     }
 }
 

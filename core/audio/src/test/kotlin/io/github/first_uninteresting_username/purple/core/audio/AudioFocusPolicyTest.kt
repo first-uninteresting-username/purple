@@ -25,10 +25,15 @@ class AudioFocusPolicyTest {
         assertThat(p.state.outputPaused).isFalse()
     }
 
-    @Test fun `permanent loss pauses output but keeps the session`() {
+    @Test fun `permanent loss (music started) keeps Purple talking and asks for focus again`() {
+        p.on(FocusInput.Focus(FocusChange.LossTransientCanDuck))
         p.on(FocusInput.Focus(FocusChange.Loss))
-        assertThat(p.state.outputPaused).isTrue()
+        assertThat(p.state.outputPaused).isFalse()
+        assertThat(p.state.outputVolume).isEqualTo(1f)
+        assertThat(p.state.focusLost).isTrue()
         assertThat(p.state.endSession).isFalse()
+        p.on(FocusInput.Focus(FocusChange.Gain))
+        assertThat(p.state.focusLost).isFalse()
     }
 
     @Test fun `ringing or a call ends the session`() {

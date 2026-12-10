@@ -58,6 +58,7 @@ class SessionForegroundService : Service() {
             )
             isActive = true
         }
+        ownSession = media
     }
 
     override fun onCreate() {
@@ -111,6 +112,7 @@ class SessionForegroundService : Service() {
 
     override fun onDestroy() {
         capturer?.stop()
+        if (ownSession === media) ownSession = null
         media?.run { isActive = false; release() }
         media = null
         scope.cancel()
@@ -154,6 +156,25 @@ class SessionForegroundService : Service() {
         private const val ACTION_STOP_SHARING = "io.github.first_uninteresting_username.purple.STOP_SHARING"
         private const val EXTRA_CODE = "code"
         private const val EXTRA_DATA = "data"
+
+        @Volatile private var ownSession: MediaSession? = null
+        private val main = android.os.Handler(android.os.Looper.getMainLooper())
+        private val reactivate = Runnable { ownSession?.isActive = true }
+
+        /**
+         * media_control: the system sends media keys to the session that played audio last, which
+         * during a conversation is Purple's own (it catches the headset button). Step aside so the
+         * key reaches the music app, then take the headset button back.
+         */
+        fun <T> mediaKeysToOtherApps(block: () -> T): T {
+            main.removeCallbacks(reactivate)
+            ownSession?.isActive = false
+            try {
+                return block()
+            } finally {
+                main.postDelayed(reactivate, 1500)
+            }
+        }
 
         fun startProjection(context: Context, resultCode: Int, data: Intent) {
             context.startForegroundService(

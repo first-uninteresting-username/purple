@@ -13,4 +13,8 @@
     <string name="share_label">Ask Purple</string>
     <string name="stop_sharing">Stop sharing</string>
     <string name="stop_agent">Stop phone control</string>
+    <string name="t3_channel">T3 Code pairing</string>
+    <string name="t3_title">T3 Code pairing</string>
+    <string name="t3_expiring">Purple\'s T3 Code pairing %1$s. Run `t3 pair` and paste the link in Purple\'s settings.</string>
+    <string name="t3_expired">T3 Code no longer accepts Purple (expired or revoked). Run `t3 pair` and paste the link in Purple\'s settings.</string>
 </resources>

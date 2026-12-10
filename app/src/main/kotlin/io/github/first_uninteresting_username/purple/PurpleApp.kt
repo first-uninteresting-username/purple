@@ -10,5 +10,6 @@ class PurpleApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.cleanHistory()
+        io.github.first_uninteresting_username.purple.session.T3ExpiryJob.schedule(this)
     }
 }

@@ -62,7 +62,7 @@ class SheetScreenshotTest {
         Presence.Confirm -> SheetUiState(p, captions, confirmation = "Send “running late” to Ana?")
         Presence.Error -> SheetUiState(p, error = "Purple has no network permission")
         Presence.Reconnecting -> SheetUiState(p, captions, notice = "Reconnecting…")
-        Presence.Thinking -> SheetUiState(p, captions.take(1), thinkingHarder = true)
+        Presence.Thinking -> SheetUiState(p, captions.take(1), thinkingHarder = true, thinkingLabel = "Think: low")
         Presence.Acting -> SheetUiState(p, captions, sharingScreen = true)
         else -> SheetUiState(p, captions)
     }

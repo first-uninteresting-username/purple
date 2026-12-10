@@ -49,6 +49,12 @@ class AudioFocusController(context: Context) {
         }
     }
 
+    /** After a permanent loss: ask again (the model is about to speak), so other media ducks. */
+    fun regainIfLost() {
+        if (!_state.value.focusLost) return
+        if (audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) apply(FocusInput.Focus(FocusChange.Gain))
+    }
+
     fun stop() {
         audioManager.abandonAudioFocusRequest(request)
         audioManager.removeOnModeChangedListener(modeListener)

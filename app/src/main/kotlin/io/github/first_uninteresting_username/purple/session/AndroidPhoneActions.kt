@@ -75,8 +75,10 @@ class AndroidPhoneActions(
             MediaAction.Stop -> KeyEvent.KEYCODE_MEDIA_STOP
         }
         val t = SystemClock.uptimeMillis()
-        audio.dispatchMediaKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
-        audio.dispatchMediaKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0))
+        io.github.first_uninteresting_username.purple.assistant.SessionForegroundService.mediaKeysToOtherApps {
+            audio.dispatchMediaKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
+            audio.dispatchMediaKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0))
+        }
         return true
     }
 

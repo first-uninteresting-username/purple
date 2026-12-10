@@ -9,7 +9,23 @@ import android.speech.RecognitionService
 import android.speech.SpeechRecognizer
 
 /** The default-assistant entry (ROLE_ASSISTANT); the system binds it while Purple holds the role. */
-class PurpleInteractionService : VoiceInteractionService()
+class PurpleInteractionService : VoiceInteractionService() {
+    override fun onReady() {
+        super.onReady()
+        instance = this
+    }
+
+    override fun onShutdown() {
+        if (instance === this) instance = null
+        super.onShutdown()
+    }
+
+    companion object {
+        /** The bound service while Purple is the default assistant (used to bring the sheet back). */
+        @Volatile var instance: PurpleInteractionService? = null
+            private set
+    }
+}
 
 /** Creates the window shown on the assistant gesture / long-press power. */
 class PurpleSessionService : VoiceInteractionSessionService() {
