@@ -1,3 +1,5 @@
+STATUS: ALL_DONE
+
 # Overnight progress
 
 Handoff file for sequential agent runs (see PLAN.md for the spec). Newest notes at the bottom of
@@ -51,7 +53,7 @@ each section.
       `:core:data`, enough to test on the phone. Full onboarding comes later.
 - [x] N13 CI uploads a debug APK artifact on every PR push (debug-signed, installable with
       `adb install`). Add a "How to try it on the phone" section to the PR description and README.
-- [ ] N14 Wire Exa tools + source cards + cost display end to end through the controller
+- [x] N14 Wire Exa tools + source cards + cost display end to end through the controller
       (milestone 3 minus Google grounding, which waits on the user's quota answer).
 
 ## Decisions made overnight
@@ -130,16 +132,38 @@ each section.
 - N13: debug APKs are signed with a committed, public debug keystore
   (`tools/signing/debug.keystore`, password `android`) and `versionCode` = GitHub run number, so
   each CI build installs over the previous one with `adb install -r`. Artifact: `purple-debug-apk`.
+- N14: `ExaWiring` routes Exa source callbacks to sheet source cards (newest first, deduped,
+  max 8, domain without `www.`) and Exa usage to the controller; the sheet shows the session's
+  Gemini + Exa spend ("$0.004 this conversation", new optional `SheetUiState.cost`). Sources open
+  in a Custom Tab, falling back to ACTION_VIEW. Google grounding stays off (open question).
 
-## Stubbed / not started (outside N1–N8)
-- Empty modules: `:core:audio`, `:core:vision`, `:a11yservice`, `:feature:history`,
-  `:feature:settings`, `:feature:onboarding`. `:app` is a placeholder activity: no
-  VoiceInteractionService, foreground service, DI wiring or sheet host yet.
-- Nothing connects the pieces yet: a session controller in `:app` would map `SessionSignal` →
-  `SessionEvent`, run `ToolDispatcher` on tool calls, feed `CostTracker`, and build `SheetUiState`.
+## Stubbed / not started (outside N1–N14)
+- Empty modules: `:core:vision`, `:a11yservice`, `:feature:history`, `:feature:onboarding`.
+- No history yet: sessions write usage/cost rows (conversation id null) but no conversation,
+  turn or source rows; the sheet shows a running per-session cost instead.
+- Earcons (synthesized OGGs) not built: earcon effects are a haptic click for now.
+- Audio routing (BT SCO / LE audio / wired), headset button and QS tile entry points not built.
+- Camera, screen sharing, Proactive Video, device tools (timers, calls, SMS…), memory tools,
+  accessibility agent, MCP client: not started. Toolbar Camera / Share screen buttons do nothing.
+- Voice previews, Exa key validation, full onboarding, history screen, debug panel: not started.
 - `AndroidKeystoreCipher` is only exercised on a device (JVM tests use a software AES-GCM cipher).
 - Room schema JSON is not committed (exported only during CI builds).
-- Device tools (timers, calls, SMS…), memory tools, MCP client, earcons/haptics: not started.
+
+## Needs a manual check on the phone (no device overnight)
+- Install the CI debug APK; Settings → Gemini key → "Key works", model + voice lists load.
+- "Talk" on the launcher: mic → model → speaker loop, barge-in (talk over the model), tap the
+  shape to cut it off, captions both sides, ends after 10 s of silence.
+- Default assistant: Purple appears under Digital assistant app (stub RecognitionService
+  accepted); assistant gesture / long-press power opens the sheet over the current app; tap
+  outside hides it and the session continues (notification Mute / End work).
+- Foreground service (microphone type) starts from the assistant window on Android 14+ without a
+  background-start error; session survives screen lock; lock-screen session hides personal tools
+  (none exist yet) and Exa search still works.
+- AEC: the model's own voice must not trigger barge-in on the speaker (VOICE_COMMUNICATION +
+  AcousticEchoCanceler). Audio focus: music ducks during the session; an incoming call ends it.
+- Exa: "search the web for …" shows source cards; tapping opens a Custom Tab in Vanadium; the
+  sheet shows "$0.00x this conversation".
+- Reboot persistence of the assistant role and mic permission (GrapheneOS).
 
 ## Questions for the user
 - The Gemini key's project has no Google Search grounding quota (Live closes with 1011 "exceeded
@@ -158,3 +182,7 @@ each section.
   source of truth; `:core:live` and `:core:tools` tests also run locally on aarch64 with
   `nix shell nixpkgs#jdk21 -c ./gradlew :core:live:test :core:tools:test`).
   Next run: everything in the task list is done; see "Stubbed / not started" for what's next.
+- Run 1 of 2026-12-10 (07:22): N9–N14 done, each green on CI. Pure audio logic and the Gemini
+  catalog client also run locally (`:core:audio` pure files via a scratch JVM project; `:core:live`
+  with `nix shell nixpkgs#jdk21 -c ./gradlew :core:live:test`). Next: manual phone pass (list
+  above), then milestone 4 (history & memory) or earcons / audio routing.
