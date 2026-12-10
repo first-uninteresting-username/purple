@@ -63,6 +63,11 @@ jobs:
       - name: Unit tests
         run: ./gradlew --stacktrace test
 
+      # Same build as the Release workflow (R8-minified), unsigned, so tag builds don't surprise.
+      - name: Release build (unsigned)
+        if: ${{ !inputs.record_screenshots }}
+        run: ./gradlew --stacktrace assembleRelease
+
       # Baselines: feature/sheet/src/test/screenshots, recorded on CI (fonts/rendering differ
       # elsewhere). After an intended UI change: run this workflow manually with
       # record_screenshots=true, then commit the 'screenshots' artifact over the baselines.
