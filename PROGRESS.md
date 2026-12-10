@@ -282,6 +282,33 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   is on `main`; CI builds the minified release APK unsigned on every run instead. README documents
   the secrets.
 
+## Decisions (next batch, 2026-12-10, branch `feat/next-batch`)
+- B1: Google's built-in search tool is gone everywhere (setting, setup flag, capability fields,
+  connector, verify scripts, docs). History DB v2 drops the conversation flag column with a
+  manual `Migration(1, 2)` (`ALTER TABLE … DROP COLUMN`, SQLite ≥ 3.35 = Android 14), tested by
+  `MigrationTest`; `1.json` is removed (a manual migration doesn't need it). Old backups import fine
+  (unknown keys are ignored). Left on purpose: Exa's own Agent API field `output.grounding` (its
+  citations; `ExaClient`, its test fixture, `e_exa.py`, docs/verify.md) and the migration that
+  names the dropped column, so `grep -ri grounding` still finds those few lines.
+- B2: `copy_to_clipboard(text)`: `ClipboardManager.setPrimaryClip` (plain text, label "Purple"),
+  ≤100k characters, text kept exactly (no trimming), works on the lock screen, never confirms.
+  Android shows its own "copied" toast.
+- B3: thinking: settings default gains High. Split button: main part = toggle between the default
+  and one level above it (same as the old toggle), arrow = menu of Low/Medium/High from the
+  capability profile (none for unknown models). Reply length per level lives in
+  `SetupBuilder.replyLength`; `changeThinking` takes the new instruction: reseeded sessions start
+  with it, resumed ones (Low↔Medium↔High) get a `contextUpdate` with it queued right after setup
+  (the resumed server session would otherwise keep the old one). Lock/tool context updates now
+  rebuild the instruction for the level in effect, not the configured default. No
+  `maxOutputTokens` exists anywhere.
+- B4: Continue: `SessionController.start(continueConversation = id)`; `HistoryStore.prior(id)`
+  loads turns + source URLs; `ResilientLiveSession(initialSeed = …)` seeds the first connection
+  only; `CaptionLog(prior = …)` shows earlier lines and includes them in later reseeds (newest
+  turns up to 60k characters) without recording them again; `ConversationRecorder(continuing =
+  id, knownSources = …)` appends. Retention and list order use `COALESCE(endedAt, startedAt)`.
+- The earlier question "thinking escalation reseeds instead of resuming, OK?" is settled: the
+  user's brief for this batch builds on it.
+
 ## Stubbed / not started (outside N1–N14)
 - Launcher shortcuts "Camera" and "Screen" (PLAN.md entry points) are not added; only "Talk".
 - Share target takes text/links only (images would need a vision path into the first turn).
@@ -331,11 +358,30 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 - MCP: add a server with a token, tools list/allowlist, a read tool runs silently, a write tool asks.
 - Onboarding on a fresh install; settings toggles take effect next session.
 
+### Next batch (feat/next-batch)
+- Google search removal: after updating from an older build, history still opens (DB v1 → v2
+  migration keeps every conversation); Settings has no Google search line; web questions still
+  use Exa with source cards.
+- Clipboard: "copy that answer" / "copy the number" / "copy the link" → Android's "copied" toast,
+  paste in another app gives exactly that text; also works from the lock screen.
+- Thinking: Settings → Thinking by default → High; a new session starts at "Think: high" and gives
+  long answers. Sheet split button: tap = one level above the default and back; the arrow opens
+  Low / Medium / High with a tick on the active one; each pick reconnects. Listen for the length
+  change right after a switch, especially Low → Medium → High (resumed session + context update:
+  check the server applies the new instruction). No markdown or read-out symbols at High.
+- Continue: History → a conversation → Continue: the sheet opens with the last lines of that
+  conversation, the model remembers it ("what did we decide?"); afterwards the same history entry
+  has the new turns, sources and a higher cost, and it moved to the top of the list. Long
+  conversations (many turns) still connect. Try Continue while a session is already running
+  (the running one is shown).
+
 ## Questions for the user
-- PLAN.md says thinking escalation = "reconnect with resumption handle and new level". The server
-  rejects that from MINIMAL to LOW/MEDIUM/HIGH ("Cannot resume session with a different model or
-  thinking_level mode"). Built instead: new session seeded with our transcript (context is kept as
-  text; audio nuance and earlier tool results only as transcript). OK?
+- Location tool (`get_location`, not built yet): precise or approximate? allowed on the lock
+  screen? Reverse geocoding (GrapheneOS has no Geocoder backend): public Nominatim (OSM; 1 req/s,
+  real User-Agent) or Photon self-hosted on Orchard?
+- Formatted replies in the sheet at higher thinking levels (lists, code blocks): Purple has no
+  text mode yet (captions are the output transcription of speech, and the model is told never to
+  use markdown in speech). Wanted?
 
 ## Run log
 - Auto run 1 (2026-12-10 11:29): opened draft PR #2; D1–D16 built, each pushed and checked on CI
