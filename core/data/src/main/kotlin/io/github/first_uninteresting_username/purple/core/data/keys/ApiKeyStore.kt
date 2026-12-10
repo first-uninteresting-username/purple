@@ -80,6 +80,18 @@ class ApiKeyStore(private val store: DataStore<Preferences>, private val cipher:
 
     suspend fun get(kind: ApiKeyKind): String? = store.data.first()[pref(kind)]?.let(::open)
 
+    /** Named secrets (e.g. one MCP auth header per server), stored like the API keys. */
+    suspend fun setNamed(name: String, value: String) {
+        val blob = Base64.getEncoder().encodeToString(cipher.encrypt(value.trim().toByteArray()))
+        store.edit { it[stringPreferencesKey("named_$name")] = blob }
+    }
+
+    suspend fun getNamed(name: String): String? = store.data.first()[stringPreferencesKey("named_$name")]?.let(::open)
+
+    suspend fun clearNamed(name: String) {
+        store.edit { it.remove(stringPreferencesKey("named_$name")) }
+    }
+
     fun isSet(kind: ApiKeyKind): Flow<Boolean> = store.data.map { p -> p[pref(kind)]?.let(::open) != null }
 
     private fun open(blob: String): String? =

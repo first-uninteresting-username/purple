@@ -40,6 +40,8 @@ import java.io.File
 import io.github.first_uninteresting_username.purple.core.data.backup.BackupService
 import io.github.first_uninteresting_username.purple.core.data.db.MemoryEntity
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.drop
+import io.github.first_uninteresting_username.purple.mcp.McpServers
 import io.github.first_uninteresting_username.purple.core.data.db.RoomHistoryStore
 import io.github.first_uninteresting_username.purple.a11yservice.PurpleAccessibilityService
 import io.github.first_uninteresting_username.purple.core.tools.agent.AgentStop
@@ -70,6 +72,7 @@ private val Context.keyStore by preferencesDataStore("api_keys")
  * Hilt/Koin to keep the dependency graph small and auditable (GrapheneOS, no reflection DI).
  */
 class AppContainer(private val context: Context) {
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val settings = SettingsRepository(context.settingsStore)
     val keys = ApiKeyStore(context.keyStore, AndroidKeystoreCipher())
     val database: PurpleDatabase by lazy { PurpleDatabase.create(context) }
@@ -88,6 +91,25 @@ class AppContainer(private val context: Context) {
     @Volatile private var monthlyCap: Double? = null
 
     @Volatile private var t3: T3Wiring? = null
+    @Volatile private var sessionExa: ExaTools? = null
+
+    val mcp = McpServers(context.settingsStore, keys, http)
+
+    private suspend fun registry(exa: ExaTools, mcpTools: List<io.github.first_uninteresting_username.purple.core.tools.Tool>): ToolRegistry {
+        val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty() + memoryTools.all +
+            screenTools.all + deviceTools.all + phoneTools.all + agentTools.all + mcpTools
+        return ToolRegistry(tools).withEnabled(settings.current().disabledTools.associateWith { false })
+    }
+
+    init {
+        // MCP servers edited while a session runs: rebuild the tool set and send a context update.
+        background.launch {
+            mcp.servers.drop(1).collect {
+                val exa = sessionExa ?: return@collect
+                if (host.controller.state.value.phase.isLive) host.controller.replaceTools(registry(exa, mcp.tools()))
+            }
+        }
+    }
 
     /** Global stop for phone control; reset at each session start. */
     val agentStop = AgentStop()
@@ -139,8 +161,8 @@ class AppContainer(private val context: Context) {
         t3 = keys.get(ApiKeyKind.T3_CREDENTIAL)?.let(T3Credentials::decode)
             ?.takeUnless { it.expired(System.currentTimeMillis()) }
             ?.let { T3Wiring(scope, http, it, controller) }
-        val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty() + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + agentTools.all
-        val registry = ToolRegistry(tools).withEnabled(s.disabledTools.associateWith { false })
+        sessionExa = exa
+        val registry = registry(exa, mcp.tools())
         return SessionConfig(
             input = SetupInput(
                 model = s.liveModel,
@@ -211,6 +233,7 @@ class AppContainer(private val context: Context) {
         deleteMemory = { id -> database.memories().delete(id) },
         backup = BackupService(database.conversations(), database.memories(), settings),
         files = context.contentResolver,
+        mcp = mcp,
     )
 
     val t3Http = T3HttpClient(http)
@@ -222,7 +245,6 @@ class AppContainer(private val context: Context) {
         cleanHistory()
     }
 
-    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Deletes conversations older than the retention setting (also at app start). */
     fun cleanHistory() {

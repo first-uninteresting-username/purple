@@ -36,6 +36,8 @@ class SettingsScreenTest {
         onDeleteMemory = { events += "forget:$it" },
         onExport = { events += "export:$it" },
         onImport = { events += "import:$it" },
+        onAddMcpServer = { n, u, a -> events += "mcp:$n:$u:$a" },
+        onMcpToolAllowed = { id, t, on -> events += "allow:$id:$t:$on" },
     )
 
     private fun show(state: SettingsUiState) = compose.setContent {
@@ -138,5 +140,15 @@ class SettingsScreenTest {
         compose.onNodeWithText("Export…").performClick()
         assertThat(events).containsExactly("export:short-but-longer")
         compose.onNodeWithText("Exported 3 conversations").assertExists()
+    }
+
+    @Config(qualifiers = "w411dp-h3000dp")
+    @Test fun `add an MCP server and edit its allowlist`() {
+        show(SettingsUiState(mcpServers = listOf(McpServerUi("s1", "GitHub", "https://gh/mcp", true, tools = listOf("get_issue" to true, "delete_repo" to false)))))
+        compose.onNodeWithText("delete_repo").assertExists()
+        compose.onNodeWithText("Server name").performScrollTo().performTextInput("Home")
+        compose.onNodeWithText("Server URL (https://…/mcp)").performScrollTo().performTextInput("https://home/mcp")
+        compose.onNodeWithText("Add MCP server").performScrollTo().performClick()
+        assertThat(events).containsExactly("mcp:Home:https://home/mcp:")
     }
 }

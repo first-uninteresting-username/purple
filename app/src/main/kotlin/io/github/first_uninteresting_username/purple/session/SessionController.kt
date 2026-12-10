@@ -30,6 +30,7 @@ import io.github.first_uninteresting_username.purple.core.tools.Confirmer
 import io.github.first_uninteresting_username.purple.core.tools.LockStateSource
 import io.github.first_uninteresting_username.purple.core.tools.ToolCall
 import io.github.first_uninteresting_username.purple.core.tools.ToolDispatcher
+import io.github.first_uninteresting_username.purple.core.tools.ToolRegistry
 import io.github.first_uninteresting_username.purple.core.tools.ToolObserver
 import io.github.first_uninteresting_username.purple.core.tools.ToolPresentation
 import io.github.first_uninteresting_username.purple.core.tools.Unlocker
@@ -238,12 +239,26 @@ class SessionController(
     }
 
     /** Keyguard shown/dismissed mid-session: swap to the tool set allowed in that state. */
+    @Volatile private var dispatcher: ToolDispatcher? = null
+
+    /** The tool set changed mid-session (e.g. MCP servers edited): swap it and tell the model (`contextUpdate`). */
+    fun replaceTools(registry: ToolRegistry) {
+        val session = live ?: return
+        val cfg = current ?: return
+        val input = cfg.input.copy(registry = registry, locked = locked)
+        current = cfg.copy(input = input)
+        dispatcher?.registry = registry
+        val profile = CapabilityProfile.forModel(input.model)
+        val tools = SetupBuilder.tools(registry, locked, thinking, input.googleGrounding, profile)
+        scope.launch { session.updateContext(SetupBuilder.systemInstruction(input), tools, supported = profile.contextUpdate) }
+    }
+
     fun onLockChanged(nowLocked: Boolean) {
         if (nowLocked == locked) return
         locked = nowLocked
         val session = live ?: return
         val cfg = current ?: return
-        val input = cfg.input.copy(locked = nowLocked)
+        val input = (current ?: cfg).input.copy(locked = nowLocked)
         val profile = CapabilityProfile.forModel(input.model)
         val tools = SetupBuilder.tools(input.registry, nowLocked, thinking, input.googleGrounding, profile)
         scope.launch { session.updateContext(SetupBuilder.systemInstruction(input), tools, supported = profile.contextUpdate) }
@@ -275,6 +290,7 @@ class SessionController(
                     observer = toolObserver,
                     caps = { CapabilityProfile.forModel(cfg.input.model).toolCaps(thinking) },
                 )
+                this@SessionController.dispatcher = dispatcher
                 audio.start()
                 session.start()
                 launch { micLoop(session) }

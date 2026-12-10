@@ -32,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -70,7 +71,23 @@ class SettingsHolder(
     private val deleteMemory: suspend (Long) -> Unit = {},
     private val backup: BackupService? = null,
     private val files: ContentResolver? = null,
+    private val mcp: io.github.first_uninteresting_username.purple.mcp.McpServers? = null,
 ) {
+    /** Loaded tool lists per MCP server id (name → allowed is derived from the config). */
+    private val mcpTools = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    private val mcpStatus = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    private fun loadMcpTools(id: String) {
+        val m = mcp ?: return
+        scope.launch {
+            val server = m.servers.first().firstOrNull { it.id == id } ?: return@launch
+            mcpStatus.update { it + (id to "Loading tools…") }
+            val result = runCatching { m.listTools(server) }
+            result.onSuccess { list -> mcpTools.update { it + (id to list.map { t -> t.name }) }; mcpStatus.update { it + (id to "${list.size} tools") } }
+            result.onFailure { e -> mcpStatus.update { it + (id to "Couldn't load tools: ${e.message}") } }
+        }
+    }
+
     /** Re-reads whether the accessibility service is on (call on resume). */
     fun refreshPhoneControl() = local.update { it.copy(phoneControlOn = io.github.first_uninteresting_username.purple.a11yservice.PurpleAccessibilityService.Bridge.available) }
 
@@ -118,8 +135,21 @@ class SettingsHolder(
 
     private val local = MutableStateFlow(SettingsUiState())
 
+    private val mcpUi = combine(
+        mcp?.servers ?: kotlinx.coroutines.flow.flowOf(emptyList()), mcpTools, mcpStatus,
+    ) { servers, tools, status ->
+        servers.map { s ->
+            io.github.first_uninteresting_username.purple.feature.settings.McpServerUi(
+                s.id, s.name, s.url, s.enabled,
+                tools = tools[s.id]?.map { t -> t to (s.allowedTools == null || t in s.allowedTools!!) },
+                status = status[s.id],
+            )
+        }
+    }
+
     val state: StateFlow<SettingsUiState> = combine(
-        local, settings.settings, keys.isSet(ApiKeyKind.GEMINI), keys.isSet(ApiKeyKind.EXA), memories.onStart { emit(emptyList()) },
+        combine(local, mcpUi) { l, m -> l.copy(mcpServers = m) },
+        settings.settings, keys.isSet(ApiKeyKind.GEMINI), keys.isSet(ApiKeyKind.EXA), memories.onStart { emit(emptyList()) },
     ) { l, s, gemini, exa, mem ->
         l.copy(geminiKeySet = gemini, exaKeySet = exa, model = s.liveModel, voice = s.voice, retention = s.retention.name, memories = mem)
     }.stateIn(scope, SharingStarted.Eagerly, SettingsUiState())
@@ -142,6 +172,11 @@ class SettingsHolder(
         },
         onDeleteAllHistory = deleteAllHistory,
         onDeleteMemory = { id -> scope.launch { deleteMemory(id) } },
+        onAddMcpServer = { name, url, auth -> scope.launch { mcp?.add(name, url, auth)?.let { loadMcpTools(it.id) } } },
+        onRemoveMcpServer = { id -> scope.launch { mcp?.remove(id) } },
+        onMcpServerEnabled = { id, on -> scope.launch { mcp?.setEnabled(id, on) } },
+        onLoadMcpTools = ::loadMcpTools,
+        onMcpToolAllowed = { id, tool, on -> scope.launch { mcp?.setToolAllowed(id, tool, on, mcpTools.value[id].orEmpty()) } },
         onExport = { pass -> pickExportFile(pass) },
         onImport = { pass -> pickImportFile(pass) },
         onUnpairT3 = { scope.launch { keys.clear(ApiKeyKind.T3_CREDENTIAL); local.update { it.copy(t3 = T3Pairing.NotPaired) } } },

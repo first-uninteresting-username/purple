@@ -70,6 +70,17 @@ data class SettingsUiState(
     val backupStatus: String? = null,
     /** Purple's accessibility service is on. */
     val phoneControlOn: Boolean = false,
+    val mcpServers: List<McpServerUi> = emptyList(),
+)
+
+/** An MCP server in settings; [tools] = (name, allowed) once loaded. */
+data class McpServerUi(
+    val id: String,
+    val name: String,
+    val url: String,
+    val enabled: Boolean,
+    val tools: List<Pair<String, Boolean>>? = null,
+    val status: String? = null,
 )
 
 /** History retention choices (PLAN.md: 90 days by default; 7 days – forever). */
@@ -111,6 +122,11 @@ data class SettingsActions(
     val onImport: (String) -> Unit = {},
     val onOpenAccessibilitySettings: () -> Unit = {},
     val onOpenAppInfo: () -> Unit = {},
+    val onAddMcpServer: (name: String, url: String, auth: String) -> Unit = { _, _, _ -> },
+    val onRemoveMcpServer: (String) -> Unit = {},
+    val onMcpServerEnabled: (String, Boolean) -> Unit = { _, _ -> },
+    val onLoadMcpTools: (String) -> Unit = {},
+    val onMcpToolAllowed: (serverId: String, tool: String, allowed: Boolean) -> Unit = { _, _, _ -> },
     val onBack: () -> Unit = {},
 )
 
@@ -151,6 +167,8 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
         HorizontalDivider()
         MemorySection(state.memories, actions.onDeleteMemory)
         HorizontalDivider()
+        McpSection(state.mcpServers, actions)
+        HorizontalDivider()
         PhoneControlSection(state.phoneControlOn, actions.onOpenAccessibilitySettings, actions.onOpenAppInfo)
         HorizontalDivider()
         BackupSection(state.backupStatus, actions.onExport, actions.onImport)
@@ -170,6 +188,55 @@ private fun MemorySection(memories: List<Pair<Long, String>>, onDelete: (Long) -
                 TextButton(onClick = { onDelete(id) }, modifier = Modifier.semantics { contentDescription = "Forget $text" }) { Text("Forget") }
             }
         }
+    }
+}
+
+@Composable
+private fun McpSection(servers: List<McpServerUi>, actions: SettingsActions) {
+    var name by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var auth by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("MCP servers", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Tools from your own MCP servers (Streamable HTTP). Read-only tools run silently; others ask first.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        servers.forEach { s ->
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(s.name, style = MaterialTheme.typography.bodyLarge)
+                        Text(s.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = s.enabled, onCheckedChange = { actions.onMcpServerEnabled(s.id, it) },
+                        modifier = Modifier.semantics { contentDescription = "Use ${s.name}" },
+                    )
+                }
+                s.status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                s.tools?.forEach { (tool, allowed) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(checked = allowed, onCheckedChange = { actions.onMcpToolAllowed(s.id, tool, it) })
+                        Text(tool, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (s.tools == null) TextButton(onClick = { actions.onLoadMcpTools(s.id) }) { Text("Tools…") }
+                    TextButton(onClick = { actions.onRemoveMcpServer(s.id) }) { Text("Remove ${s.name}") }
+                }
+            }
+        }
+        OutlinedTextField(name, { name = it }, label = { Text("Server name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(url, { url = it.trim() }, label = { Text("Server URL (https://…/mcp)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(
+            auth, { auth = it }, label = { Text("Auth token or header (optional)") }, singleLine = true,
+            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+        )
+        Button(
+            onClick = { actions.onAddMcpServer(name, url, auth); name = ""; url = ""; auth = "" },
+            enabled = name.isNotBlank() && url.startsWith("https://"),
+        ) { Text("Add MCP server") }
     }
 }
 
