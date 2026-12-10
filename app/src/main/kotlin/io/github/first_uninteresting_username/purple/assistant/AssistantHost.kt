@@ -77,6 +77,34 @@ class AssistantHost(private val context: Context, private val container: AppCont
         }
     }
 
+    @Volatile private var pendingPermission: CompletableDeferred<Boolean>? = null
+
+    /** True when all [permissions] are granted, asking the user first if needed (PermissionActivity). */
+    suspend fun ensurePermissions(vararg permissions: String): Boolean {
+        val missing = permissions.filter { context.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) return true
+        val d = CompletableDeferred<Boolean>()
+        pendingPermission?.complete(false)
+        pendingPermission = d
+        context.startActivity(
+            Intent(context, PermissionActivity::class.java)
+                .putExtra(PermissionActivity.EXTRA_PERMISSIONS, missing.toTypedArray())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        return withTimeoutOrNull(120.seconds) { d.await() } ?: false
+    }
+
+    fun permissionResult(granted: Boolean) {
+        pendingPermission?.complete(granted)
+        pendingPermission = null
+    }
+
+    /** Camera button: asks for the camera permission the first time. */
+    fun setCamera(on: Boolean) {
+        if (!on) { controller.setCamera(false); return }
+        scope.launch { if (ensurePermissions(android.Manifest.permission.CAMERA)) controller.setCamera(true) }
+    }
+
     fun unlockResult(unlocked: Boolean) {
         pendingUnlock?.complete(unlocked)
         pendingUnlock = null

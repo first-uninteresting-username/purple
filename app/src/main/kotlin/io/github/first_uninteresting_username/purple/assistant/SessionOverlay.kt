@@ -30,10 +30,12 @@ fun SessionOverlay(controller: SessionController, onDismiss: () -> Unit, onOpenU
     val input by controller.inputLevel.collectAsStateWithLifecycle()
     val output by controller.outputLevel.collectAsStateWithLifecycle()
     LaunchedEffect(ui.presence) { if (ui.presence == Presence.Hidden) onDismiss() }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val actions = remember(controller) {
         SheetActions(
             onMute = controller::setMuted,
             onThinkHarder = controller::thinkHarder,
+            onCamera = { on -> (context.applicationContext as io.github.first_uninteresting_username.purple.PurpleApp).container.host.setCamera(on) },
             onEnd = controller::end,
             onConfirm = { controller.resolveConfirmation(ConfirmationDecision.Approved) },
             onConfirmForSession = { controller.resolveConfirmation(ConfirmationDecision.ApprovedForSession) },
@@ -55,6 +57,7 @@ fun SessionOverlay(controller: SessionController, onDismiss: () -> Unit, onOpenU
             // Taps on the sheet itself must not reach the dismiss area behind it.
             modifier = Modifier.navigationBarsPadding()
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+            media = { m -> io.github.first_uninteresting_username.purple.core.vision.CameraPane(onFrame = controller::onVideoFrame, modifier = m) },
         )
     }
 }

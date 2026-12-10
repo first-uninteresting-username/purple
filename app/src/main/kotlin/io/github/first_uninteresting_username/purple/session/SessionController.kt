@@ -99,6 +99,7 @@ class SessionController(
         /** Gemini + Exa spend of this session, USD. */
         val costUsd: Double = 0.0,
         val card: TextCard? = null,
+        val cameraOn: Boolean = false,
     )
 
     private val machine = SessionStateMachine()
@@ -154,6 +155,20 @@ class SessionController(
     }
 
     fun tapShape() = dispatch(SessionEvent.TapInterrupt)
+
+    /** Camera on/off (PLAN.md "Modes"): frames come from the sheet's viewfinder via [onVideoFrame]. */
+    fun setCamera(on: Boolean) {
+        if (on && !state.value.phase.isLive && state.value.phase != Phase.Connecting) return
+        extras.update { it.copy(cameraOn = on) }
+        dispatch(SessionEvent.MediaSharingChanged(on))
+    }
+
+    /** A JPEG frame (≤768 px, already rate-limited and deduplicated) for the model. */
+    fun onVideoFrame(jpeg: ByteArray) {
+        val session = live ?: return
+        if (!extras.value.cameraOn || !state.value.phase.isLive) return
+        scope.launch { runCatching { session.sendVideoFrame(jpeg) } }
+    }
 
     /** Headset / car media button (see [HeadsetButton]). */
     fun headsetButton() {
@@ -469,6 +484,7 @@ class SessionController(
         thinkingHarder = x.thinkingHarder,
         cost = ExaWiring.costLabel(x.costUsd),
         card = x.card,
+        cameraOn = x.cameraOn,
     )
 
     private fun Map<String, Int>.toModalities(): Map<Modality, Int> =

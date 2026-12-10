@@ -2,6 +2,8 @@
 
 package io.github.first_uninteresting_username.purple.feature.sheet
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -104,6 +106,8 @@ fun AssistantSheet(
     amplitude: () -> Float,
     modifier: Modifier = Modifier,
     reducedMotion: Boolean = rememberReducedMotion(),
+    /** Camera viewfinder / screen-share view, shown while [SheetUiState.cameraOn]. */
+    media: (@Composable (Modifier) -> Unit)? = null,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -115,7 +119,11 @@ fun AssistantSheet(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (state.cameraOn && media != null) {
+                media(Modifier.fillMaxWidth().fillMaxHeight(0.55f).clip(RoundedCornerShape(20.dp)))
+            }
             PresenceShape(
+                size = if (state.cameraOn && media != null) 72.dp else 160.dp,
                 presence = state.presence,
                 amplitude = amplitude,
                 reducedMotion = reducedMotion,
