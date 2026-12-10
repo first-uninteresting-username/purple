@@ -35,6 +35,8 @@ fun SessionOverlay(controller: SessionController, onDismiss: () -> Unit, onOpenU
         SheetActions(
             onMute = controller::setMuted,
             onThinkHarder = controller::thinkHarder,
+            onShareScreen = { on -> (context.applicationContext as io.github.first_uninteresting_username.purple.PurpleApp).container.host.setScreenShare(on) },
+            onProactiveVideo = controller::setProactiveVideo,
             onCamera = { on -> (context.applicationContext as io.github.first_uninteresting_username.purple.PurpleApp).container.host.setCamera(on) },
             onEnd = controller::end,
             onConfirm = { controller.resolveConfirmation(ConfirmationDecision.Approved) },

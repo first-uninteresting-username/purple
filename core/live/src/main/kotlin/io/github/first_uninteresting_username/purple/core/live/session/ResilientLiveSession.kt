@@ -97,6 +97,12 @@ class ResilientLiveSession(
         return plan
     }
 
+    /** Proactive Video is part of the setup: reconnect with the resumption handle and the new flag. */
+    fun changeProactiveVideo(on: Boolean) {
+        if (setup.proactiveVideo == on) return
+        control.trySend(Outcome.Reconfigure(setup.copy(proactiveVideo = on), null))
+    }
+
     suspend fun close() {
         closing = true
         control.trySend(Outcome.Close)

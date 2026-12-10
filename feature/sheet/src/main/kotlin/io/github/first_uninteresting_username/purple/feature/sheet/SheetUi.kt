@@ -76,6 +76,8 @@ data class SheetUiState(
     val cost: String? = null,
     /** A longer text the model summarizes aloud (e.g. a T3 Code thread's latest reply). */
     val card: TextCard? = null,
+    /** Proactive Video on (only offered while the camera or screen is shared). */
+    val proactiveVideo: Boolean = false,
 )
 
 data class TextCard(val title: String, val text: String)
@@ -92,6 +94,7 @@ data class SheetActions(
     val onRetry: () -> Unit = {},
     val onOpenSource: (String) -> Unit = {},
     val onDismissCard: () -> Unit = {},
+    val onProactiveVideo: (Boolean) -> Unit = {},
     /** Tap the shape to interrupt the model. */
     val onTapShape: () -> Unit = {},
 )
@@ -138,6 +141,13 @@ fun AssistantSheet(
             state.confirmation?.let { ConfirmChip(it, actions) }
             SourceCards(state.sources, actions.onOpenSource)
             state.card?.let { ReplyCard(it, actions.onDismissCard) }
+            if (state.cameraOn || state.sharingScreen) {
+                androidx.compose.material3.FilterChip(
+                    selected = state.proactiveVideo,
+                    onClick = { actions.onProactiveVideo(!state.proactiveVideo) },
+                    label = { Text("Proactive video") },
+                )
+            }
             SheetToolbar(state, actions)
             state.cost?.let {
                 Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -73,8 +73,34 @@ class SessionForegroundService : Service() {
         }
     }
 
+    private var capturer: io.github.first_uninteresting_username.purple.core.vision.ScreenCapturer? = null
+
+    /** Screen sharing: the service must hold the mediaProjection type before the projection is taken. */
+    private fun startProjection(resultCode: Int, data: Intent) {
+        capturer?.stop()
+        startForeground(ID, notification(muted = host.controller.ui.value.muted), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        val projection = getSystemService(android.media.projection.MediaProjectionManager::class.java).getMediaProjection(resultCode, data)
+        val metrics = resources.displayMetrics
+        val bounds = getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
+        capturer = io.github.first_uninteresting_username.purple.core.vision.ScreenCapturer(
+            projection, bounds.width(), bounds.height(), metrics.densityDpi,
+            onFrame = host.controller::onVideoFrame,
+            onStopped = {
+                capturer = null
+                host.controller.setScreenSharing(false)
+                runCatching { startForeground(ID, notification(host.controller.ui.value.muted), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) }
+            },
+        ).also { it.start() }
+        host.controller.setScreenSharing(true)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_PROJECTION -> {
+                val data = intent.getParcelableExtra(EXTRA_DATA, Intent::class.java)
+                if (data != null) startProjection(intent.getIntExtra(EXTRA_CODE, 0), data)
+            }
+            ACTION_STOP_SHARING -> capturer?.stop()
             ACTION_TOGGLE_MUTE -> host.controller.setMuted(!host.controller.ui.value.muted)
             ACTION_END -> host.controller.end()
         }
@@ -82,6 +108,7 @@ class SessionForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        capturer?.stop()
         media?.run { isActive = false; release() }
         media = null
         scope.cancel()
@@ -102,6 +129,7 @@ class SessionForegroundService : Service() {
             .setCategory(Notification.CATEGORY_CALL)
             .addAction(Notification.Action.Builder(null, getString(if (muted) R.string.unmute else R.string.mute), action(ACTION_TOGGLE_MUTE, 1)).build())
             .addAction(Notification.Action.Builder(null, getString(R.string.end), action(ACTION_END, 2)).build())
+            .apply { if (capturer != null) addAction(Notification.Action.Builder(null, getString(R.string.stop_sharing), action(ACTION_STOP_SHARING, 3)).build()) }
             .build()
     }
 
@@ -114,6 +142,20 @@ class SessionForegroundService : Service() {
         private const val ID = 1
         private const val ACTION_TOGGLE_MUTE = "io.github.first_uninteresting_username.purple.MUTE"
         private const val ACTION_END = "io.github.first_uninteresting_username.purple.END"
+        private const val ACTION_PROJECTION = "io.github.first_uninteresting_username.purple.PROJECTION"
+        private const val ACTION_STOP_SHARING = "io.github.first_uninteresting_username.purple.STOP_SHARING"
+        private const val EXTRA_CODE = "code"
+        private const val EXTRA_DATA = "data"
+
+        fun startProjection(context: Context, resultCode: Int, data: Intent) {
+            context.startForegroundService(
+                Intent(context, SessionForegroundService::class.java).setAction(ACTION_PROJECTION).putExtra(EXTRA_CODE, resultCode).putExtra(EXTRA_DATA, data),
+            )
+        }
+
+        fun stopSharing(context: Context) {
+            context.startService(Intent(context, SessionForegroundService::class.java).setAction(ACTION_STOP_SHARING))
+        }
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, SessionForegroundService::class.java))

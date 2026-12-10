@@ -100,6 +100,8 @@ class SessionController(
         val costUsd: Double = 0.0,
         val card: TextCard? = null,
         val cameraOn: Boolean = false,
+        val screenSharing: Boolean = false,
+        val proactiveVideo: Boolean = false,
     )
 
     private val machine = SessionStateMachine()
@@ -160,13 +162,36 @@ class SessionController(
     fun setCamera(on: Boolean) {
         if (on && !state.value.phase.isLive && state.value.phase != Phase.Connecting) return
         extras.update { it.copy(cameraOn = on) }
-        dispatch(SessionEvent.MediaSharingChanged(on))
+        dispatch(SessionEvent.MediaSharingChanged(on || extras.value.screenSharing))
+    }
+
+    /** Continuous screen sharing started/stopped (frames come through [onVideoFrame]). */
+    fun setScreenSharing(on: Boolean) {
+        extras.update { it.copy(screenSharing = on, notice = if (on) "Sharing your screen" else it.notice) }
+        dispatch(SessionEvent.MediaSharingChanged(on || extras.value.cameraOn))
+    }
+
+    /** One image for the model (view_screen's screenshot); marks the screen as shared. */
+    suspend fun sendImage(jpeg: ByteArray): Boolean {
+        val session = live ?: return false
+        if (!state.value.phase.isLive) return false
+        extras.update { it.copy(notice = "Screen shared") }
+        return runCatching { session.sendVideoFrame(jpeg) }.isSuccess
+    }
+
+    /** Proactive Video (PLAN.md "Modes"): the model may speak up about what it sees. Reconnects with the handle. */
+    fun setProactiveVideo(on: Boolean) {
+        val session = live ?: return
+        val cfg = current ?: return
+        if (!CapabilityProfile.forModel(cfg.input.model).proactiveVideo) return
+        session.changeProactiveVideo(on)
+        extras.update { it.copy(proactiveVideo = on) }
     }
 
     /** A JPEG frame (≤768 px, already rate-limited and deduplicated) for the model. */
     fun onVideoFrame(jpeg: ByteArray) {
         val session = live ?: return
-        if (!extras.value.cameraOn || !state.value.phase.isLive) return
+        if (!(extras.value.cameraOn || extras.value.screenSharing) || !state.value.phase.isLive) return
         scope.launch { runCatching { session.sendVideoFrame(jpeg) } }
     }
 
@@ -485,6 +510,8 @@ class SessionController(
         cost = ExaWiring.costLabel(x.costUsd),
         card = x.card,
         cameraOn = x.cameraOn,
+        sharingScreen = x.screenSharing,
+        proactiveVideo = x.proactiveVideo,
     )
 
     private fun Map<String, Int>.toModalities(): Map<Modality, Int> =

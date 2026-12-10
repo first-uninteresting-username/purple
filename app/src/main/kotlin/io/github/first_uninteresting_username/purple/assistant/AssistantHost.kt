@@ -32,6 +32,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * ("continues like a call", PLAN.md "Audio & lifecycle"): while a session is active the
  * [SessionForegroundService] runs, and lock-state changes are forwarded to the controller.
  */
+/** Screen captured at invoke: compact text, optional JPEG screenshot, foreground app package. */
+class CapturedScreen(val text: String, val jpeg: ByteArray?, val app: String?)
+
 class AssistantHost(private val context: Context, private val container: AppContainer) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
@@ -105,6 +108,15 @@ class AssistantHost(private val context: Context, private val container: AppCont
         scope.launch { if (ensurePermissions(android.Manifest.permission.CAMERA)) controller.setCamera(true) }
     }
 
+    /** Share screen button: consent every time, then the foreground service captures. */
+    fun setScreenShare(on: Boolean) {
+        if (on) context.startActivity(Intent(context, ScreenShareActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        else SessionForegroundService.stopSharing(context)
+    }
+
+    /** What was on screen at the last invoke (assist data); kept only for the running session. */
+    @Volatile var screen: CapturedScreen? = null
+
     fun unlockResult(unlocked: Boolean) {
         pendingUnlock?.complete(unlocked)
         pendingUnlock = null
@@ -122,6 +134,7 @@ class AssistantHost(private val context: Context, private val container: AppCont
     }
 
     private fun onSessionIdle() {
+        screen = null
         SessionForegroundService.stop(context)
         container.onSessionIdle()
         if (receiverRegistered) {
