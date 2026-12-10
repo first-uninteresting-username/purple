@@ -11,7 +11,7 @@ interface ConversationDao {
     @Insert suspend fun insert(c: ConversationEntity): Long
     @Update suspend fun update(c: ConversationEntity)
     @Query("SELECT * FROM conversations WHERE id = :id") suspend fun get(id: Long): ConversationEntity?
-    @Query("SELECT * FROM conversations ORDER BY startedAt DESC") fun observeAll(): Flow<List<ConversationEntity>>
+    @Query("SELECT * FROM conversations ORDER BY COALESCE(endedAt, startedAt) DESC") fun observeAll(): Flow<List<ConversationEntity>>
     @Query("UPDATE conversations SET endedAt = :at WHERE id = :id") suspend fun end(id: Long, at: Long)
 
     @Insert suspend fun insertTurn(t: TurnEntity): Long
@@ -25,16 +25,16 @@ interface ConversationDao {
     suspend fun finishToolCall(conversationId: Long, callId: String, status: ToolCallStatus, resultJson: String?, at: Long)
     @Query("SELECT * FROM tool_calls WHERE conversationId = :conversationId ORDER BY startedAt, id") suspend fun toolCalls(conversationId: Long): List<ToolCallEntity>
 
-    /** Full-text search over transcripts; newest conversations first. [query] is FTS4 MATCH syntax. */
+    /** Full-text search over transcripts; most recently active conversations first. [query] is FTS4 MATCH syntax. */
     @Query(
         """SELECT DISTINCT c.* FROM conversations c JOIN turns t ON t.conversationId = c.id
-           JOIN turns_fts ON turns_fts.rowid = t.id WHERE turns_fts MATCH :query ORDER BY c.startedAt DESC""",
+           JOIN turns_fts ON turns_fts.rowid = t.id WHERE turns_fts MATCH :query ORDER BY COALESCE(c.endedAt, c.startedAt) DESC""",
     )
     suspend fun search(query: String): List<ConversationEntity>
 
-    @Query("SELECT thumbnailPath FROM turns WHERE thumbnailPath IS NOT NULL AND conversationId IN (SELECT id FROM conversations WHERE startedAt < :cutoff)")
+    @Query("SELECT thumbnailPath FROM turns WHERE thumbnailPath IS NOT NULL AND conversationId IN (SELECT id FROM conversations WHERE COALESCE(endedAt, startedAt) < :cutoff)")
     suspend fun thumbnailsOlderThan(cutoff: Long): List<String>
-    @Query("DELETE FROM conversations WHERE startedAt < :cutoff") suspend fun deleteOlderThan(cutoff: Long): Int
+    @Query("DELETE FROM conversations WHERE COALESCE(endedAt, startedAt) < :cutoff") suspend fun deleteOlderThan(cutoff: Long): Int
 
     @Query("SELECT thumbnailPath FROM turns WHERE thumbnailPath IS NOT NULL") suspend fun allThumbnails(): List<String>
     @Query("DELETE FROM conversations") suspend fun deleteAll(): Int
