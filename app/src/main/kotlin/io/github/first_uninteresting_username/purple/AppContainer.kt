@@ -36,6 +36,7 @@ import io.github.first_uninteresting_username.purple.core.live.catalog.FileVoice
 import io.github.first_uninteresting_username.purple.core.t3.T3Credentials
 import io.github.first_uninteresting_username.purple.core.t3.T3HttpClient
 import io.github.first_uninteresting_username.purple.session.T3Wiring
+import io.github.first_uninteresting_username.purple.session.T3ExpiryJob
 import io.github.first_uninteresting_username.purple.core.tools.exa.ExaClient
 import java.io.File
 import io.github.first_uninteresting_username.purple.core.data.backup.BackupService
@@ -56,6 +57,8 @@ import io.github.first_uninteresting_username.purple.session.DebugLog
 import io.github.first_uninteresting_username.purple.core.tools.screen.ScreenAccess
 import io.github.first_uninteresting_username.purple.core.tools.screen.ScreenContext
 import io.github.first_uninteresting_username.purple.core.tools.screen.ScreenTools
+import io.github.first_uninteresting_username.purple.core.tools.session.SessionControls
+import io.github.first_uninteresting_username.purple.core.tools.session.SessionTools
 import io.github.first_uninteresting_username.purple.core.tools.memory.MemoryAccess
 import io.github.first_uninteresting_username.purple.core.tools.memory.MemoryTools
 import io.github.first_uninteresting_username.purple.core.data.retention.RetentionCleaner
@@ -102,7 +105,7 @@ class AppContainer(private val context: Context) {
 
     /** Built-in tool names for the per-tool toggles in settings. */
     val builtInToolNames: List<String> by lazy {
-        (memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + agentTools.all).map { it.spec.name } +
+        (sessionTools.all + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + agentTools.all).map { it.spec.name } +
             listOf("quick_search", "search", "read_url", "research", "t3_list_threads", "t3_read_thread", "t3_send_message", "t3_start_thread")
     }
 
@@ -115,7 +118,8 @@ class AppContainer(private val context: Context) {
             screenTools.all + deviceTools.all + phoneTools.all + agentTools.all + mcpTools
         val s = settings.current()
         val scoped = if (s.lockScreenScope == LockScreenScope.EVERYTHING_REQUIRES_UNLOCK) tools.map { it.requiringUnlock() } else tools
-        return ToolRegistry(scoped).withEnabled(s.disabledTools.associateWith { false })
+        // Closing Purple always works, locked or not.
+        return ToolRegistry(sessionTools.all + scoped).withEnabled(s.disabledTools.associateWith { false })
     }
 
     init {
@@ -132,7 +136,16 @@ class AppContainer(private val context: Context) {
     val agentStop = AgentStop()
     private val agentTools by lazy {
         PurpleAccessibilityService.Bridge.onActing = { node -> host.controller.setActingTarget(node?.let { it.centerX to it.centerY }) }
-        AgentTools(PurpleAccessibilityService.Bridge, agentStop)
+        PurpleAccessibilityService.Bridge.onBeforeActing = { host.collapseForActing() }
+        AgentTools(PurpleAccessibilityService.Bridge, agentStop, sendImage = { host.controller.sendImage(it) })
+    }
+
+    /** end_conversation / share_screen: the model closes Purple or shares the screen itself. */
+    private val sessionTools by lazy {
+        SessionTools(object : SessionControls {
+            override fun endAfterReply() = host.controller.endAfterReply()
+            override suspend fun setScreenSharing(on: Boolean) = host.shareScreen(on)
+        })
     }
 
     /** "Stop phone control" (sheet or notification): the agent refuses every further step this session. */
@@ -246,6 +259,7 @@ class AppContainer(private val context: Context) {
             override fun stop() = clipPlayer.stop()
         },
         t3 = t3Http,
+        onT3Paired = { T3ExpiryJob.paired(context) },
         onRetentionChanged = ::cleanHistory,
         deleteAllHistory = ::deleteAllHistory,
         memories = database.memories().observeAll().map { list -> list.map { it.id to it.text } },

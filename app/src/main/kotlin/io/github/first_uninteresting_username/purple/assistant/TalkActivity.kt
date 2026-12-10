@@ -16,7 +16,7 @@ import io.github.first_uninteresting_username.purple.ui.PurpleTheme
  * shortcut, and the share target (text or a link → ask about it). Shows over the lock screen like
  * the assistant gesture; personal tools still need an unlock.
  */
-class TalkActivity : ComponentActivity() {
+class TalkActivity : ComponentActivity(), AssistantHost.SheetWindow {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true)
@@ -35,6 +35,19 @@ class TalkActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        (application as PurpleApp).container.host.sheetShown(this, fromAssistant = false)
+    }
+
+    override fun onDestroy() {
+        (application as PurpleApp).container.host.sheetGone(this)
+        super.onDestroy()
+    }
+
+    /** Phone control is acting: get out of the way (the session keeps running). */
+    override fun collapse() = finish()
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
