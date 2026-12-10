@@ -1,3 +1,5 @@
+STATUS: ALL_DONE
+
 # Progress
 
 Handoff file for sequential agent runs (see PLAN.md for the spec). Newest notes at the bottom of
