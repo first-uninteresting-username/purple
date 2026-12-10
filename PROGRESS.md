@@ -15,7 +15,7 @@ Each task: break it into small commits, CI green, tick it. Shared rules are in t
       outline as PLAN.md describes (re-record :feature:sheet baselines via the CI workflow);
       (e) commit the Room schema JSON exported by CI into `core/data/schemas/` and make CI fail
       when the schema changes without the JSON.
-- [ ] D2 T3 Code native connection (PLAN.md "T3 Code"). First research and VERIFY, then build:
+- [x] D2 T3 Code native connection (PLAN.md "T3 Code"). First research and VERIFY, then build:
       (a) find out how T3 Code clients talk to the server: this machine runs `t3 serve --host
       127.0.0.1 --port 3773 --base-dir ~/.t3 ~/Agents` (NixOS-config `modules/t3code`), reachable
       from the phone through a Cloudflare tunnel (`modules/t3code-tunnel`); `t3 pair` mints
@@ -33,12 +33,12 @@ Each task: break it into small commits, CI green, tick it. Shared rules are in t
       start a thread in a project; sending/starting are side-effect tools through the
       confirmation gate and need an unlocked phone. (e) while a session is open, say when a
       thread the user asked about finishes or needs an answer.
-- [ ] D3 Audio routing & entry points (PLAN.md "Audio & lifecycle", "System integration",
+- [x] D3 Audio routing & entry points (PLAN.md "Audio & lifecycle", "System integration",
       "Privacy, persona, entry points, layouts"): Bluetooth (SCO / LE audio) and wired headset
       routing via AudioManager communication-device APIs, fallback order, route changes
       mid-session; headset/media button to start, interrupt, end; Quick Settings tile; any other
       v1 entry points in the plan. Routing decisions test-first on the JVM.
-- [ ] D4 M4 history: write conversation, turn, source and tool-call rows from the session
+- [x] D4 M4 history: write conversation, turn, source and tool-call rows from the session
       controller; attach usage/cost rows to their conversation; retention settings wired to the
       existing cleanup.
 - [ ] D5 M4 history screen in `:feature:history` (adaptive list/detail, captions, sources, cost),
@@ -198,11 +198,26 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   from `tools/verify/t3_b_thread.py` + `t3_make_fixtures.py`: the user's real projects/threads are
   replaced by synthetic ones because the repo is public).
 
+- D3: routing order wired/USB headset > LE audio headset > BT SCO > hearing aid > speaker
+  (`AudioRouting`, never the earpiece). Bluetooth routes use `setCommunicationDevice` (mic follows)
+  and the model voice switches to USAGE_VOICE_COMMUNICATION (track rebuilt, buffer kept); wired
+  and speaker use the platform default + USAGE_ASSISTANT. Purple does not set MODE_IN_COMMUNICATION
+  (the focus policy treats that mode as "someone else's call"). Route changes mid-session show as
+  the sheet notice ("Audio moved to Buds").
+- D3: headset/media button during a session (MediaSession, active only while the session runs):
+  press while the model speaks/thinks = interrupt, while listening = end, never answers a pending
+  confirmation. Long press / car voice button = system `VOICE_COMMAND` → `TalkActivity` starts a
+  session (also used by the QS tile, the "Talk" launcher shortcut and the text share target; shows
+  over the lock screen). Shared text/links are sent as the first message once connected.
+- D4: `ConversationRecorder` writes on one ordered queue; the conversation row is created with the
+  first recorded thing (sessions that never connected leave nothing). Turns = finished caption
+  lines; title = first user line (≤60 chars); sources deduped; tool calls OK/ERROR/DECLINED/
+  CANCELLED with results (≤20k chars); usage rows carry the conversation id once it exists.
+  Retention cleanup runs at app start, after each session and when the setting changes; settings
+  has the retention choice and "Delete all history…".
+
 ## Stubbed / not started (outside N1–N14)
 - Empty modules: `:core:vision`, `:a11yservice`, `:feature:history`, `:feature:onboarding`.
-- No history yet: sessions write usage/cost rows (conversation id null) but no conversation,
-  turn or source rows; the sheet shows a running per-session cost instead.
-- Audio routing (BT SCO / LE audio / wired), headset button and QS tile entry points not built.
 - Camera, screen sharing, Proactive Video, device tools (timers, calls, SMS…), memory tools,
   accessibility agent, MCP client: not started. Toolbar Camera / Share screen buttons do nothing.
 - Full onboarding, history screen, debug panel: not started.
