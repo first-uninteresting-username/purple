@@ -26,10 +26,11 @@ data class SetupInput(
 object SetupBuilder {
     /**
      * Live native-audio models only answer in audio, so text mode still gets audio: the app mutes
-     * it and shows the output transcription. This tells the model to write for reading.
+     * it and shows the output transcription. This tells the model to write for reading; the reply
+     * length still follows the thinking level ([replyLength]).
      */
     const val TEXT_MODE = """Right now the user is typing to you and reads your replies on screen; your voice is not played.
-Reply as in a chat: you may go a little longer when it helps, still in plain sentences without markdown."""
+Reply as in a chat, in plain sentences without markdown, keeping to the reply length above."""
 
     const val PERSONA = """You are Purple, a voice assistant on the user's Android phone.
 Never use markdown, lists or URLs in speech; name sources in words ("according to the BBC").

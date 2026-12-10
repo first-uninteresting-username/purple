@@ -70,6 +70,15 @@ class SetupAndProfilesTest {
         assertThat(s.indexOf("typing to you")).isLessThan(s.indexOf("Sister is Ana"))
     }
 
+    @Test fun `text mode keeps the thinking level's reply length`() {
+        ThinkingLevel.entries.forEach { level ->
+            val s = SetupBuilder.build(input(thinking = level).copy(textMode = true)).systemInstruction
+            assertThat(s).contains(SetupBuilder.replyLength(level))
+            assertThat(s).doesNotContain("a little longer")
+            assertThat(s).contains("without markdown")
+        }
+    }
+
     @Test fun `thinking mode forces non-blocking declarations`() {
         val setup = SetupBuilder.build(input(thinking = ThinkingLevel.MEDIUM))
         assertThat(setup.thinkingLevel).isEqualTo(ThinkingLevel.MEDIUM)

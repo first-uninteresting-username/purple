@@ -86,6 +86,8 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   speech. A level switch carries the matching instruction: reseeded sessions start with it, resumed
   ones (Low↔Medium↔High) get it as a context update right after setup. No `maxOutputTokens` is set,
   so nothing caps the longer replies. Models without thinking levels stay at the Fast rule.
+  Text mode keeps the same length rule (its note only says replies are read, still no markdown);
+  switching text mode or the level rebuilds the instruction for both.
 
 ### History, memory, language, voice
 - History: text transcripts (input + output audio transcription) + source cards + screenshot

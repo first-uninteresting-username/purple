@@ -99,7 +99,7 @@ class SheetScreenshotTest {
     @Test fun listeningDark() = capture("sheet_listening_dark", Presence.Listening, darkTheme = true)
     @Test fun textMode() = capture(
         "sheet_text_mode", Presence.Listening,
-        state = SheetUiState(Presence.Listening, captions + CaptionLine(3, Speaker.User, "And on Saturday?"), textMode = true),
+        state = SheetUiState(Presence.Listening, captions + CaptionLine(3, Speaker.User, "And on Saturday?"), textMode = true, thinkingChoices = choices(null)),
     )
     @Test fun speakingReducedMotion() = capture("sheet_speaking_reduced_motion", Presence.Speaking, reducedMotion = true)
 }

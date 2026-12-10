@@ -464,6 +464,32 @@ class SessionControllerTest {
         assertThat(s.contextUpdates.last().first).doesNotContain("typing to you")
     }
 
+    @Test fun `switching to text mode keeps the thinking level's reply length`() = runTest {
+        val c = controller(silence = null)
+        live(c)
+        c.setThinking(ThinkingLevel.HIGH)
+        runCurrent()
+        val high = connector.last
+        high.emit(LiveEvent.SetupComplete)
+        runCurrent()
+        c.setTextMode(true)
+        runCurrent()
+        val instruction = high.contextUpdates.last().first
+        assertThat(instruction).contains("typing to you")
+        assertThat(instruction).contains("as long as the answer needs")
+    }
+
+    @Test fun `a thinking switch in text mode keeps text mode`() = runTest {
+        val c = controller(silence = null)
+        live(c)
+        c.setTextMode(true)
+        runCurrent()
+        c.setThinking(ThinkingLevel.MEDIUM)
+        runCurrent()
+        assertThat(connector.last.setup.systemInstruction).contains("typing to you")
+        assertThat(connector.last.setup.systemInstruction).contains("a few paragraphs")
+    }
+
     @Test fun `blank typed text is not sent`() = runTest {
         val c = controller(silence = null)
         val s = live(c)

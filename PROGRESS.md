@@ -300,7 +300,9 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   with it, resumed ones (Low↔Medium↔High) get a `contextUpdate` with it queued right after setup
   (the resumed server session would otherwise keep the old one). Lock/tool context updates now
   rebuild the instruction for the level in effect, not the configured default. No
-  `maxOutputTokens` exists anywhere.
+  `maxOutputTokens` exists anywhere. After rebasing onto text mode (PR #5): `TEXT_MODE` no longer
+  says "go a little longer" (the level's length rule applies), and `setTextMode` rebuilds the
+  instruction for the level in effect.
 - B4: Continue: `SessionController.start(continueConversation = id)`; `HistoryStore.prior(id)`
   loads turns + source URLs; `ResilientLiveSession(initialSeed = …)` seeds the first connection
   only; `CaptionLog(prior = …)` shows earlier lines and includes them in later reseeds (newest
@@ -368,7 +370,8 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   long answers. Sheet split button: tap = one level above the default and back; the arrow opens
   Low / Medium / High with a tick on the active one; each pick reconnects. Listen for the length
   change right after a switch, especially Low → Medium → High (resumed session + context update:
-  check the server applies the new instruction). No markdown or read-out symbols at High.
+  check the server applies the new instruction). No markdown or read-out symbols at High. In
+  text mode, the reply length also follows the level, and switching level keeps text mode.
 - Continue: History → a conversation → Continue: the sheet opens with the last lines of that
   conversation, the model remembers it ("what did we decide?"); afterwards the same history entry
   has the new turns, sources and a higher cost, and it moved to the top of the list. Long
@@ -379,9 +382,11 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 - Location tool (`get_location`, not built yet): precise or approximate? allowed on the lock
   screen? Reverse geocoding (GrapheneOS has no Geocoder backend): public Nominatim (OSM; 1 req/s,
   real User-Agent) or Photon self-hosted on Orchard?
-- Formatted replies in the sheet at higher thinking levels (lists, code blocks): Purple has no
-  text mode yet (captions are the output transcription of speech, and the model is told never to
-  use markdown in speech). Wanted?
+- Text mode at higher thinking levels: render replies as formatted text (lists, code blocks) in
+  the sheet instead of plain lines? Caveat: Live native-audio models answer in audio only, so text
+  mode shows the output transcription of speech; markdown would be spoken (and read as symbols)
+  unless the model is allowed it only in text mode, where the voice isn't played. Not built until
+  you say.
 
 ## Run log
 - Auto run 1 (2026-12-10 11:29): opened draft PR #2; D1–D16 built, each pushed and checked on CI

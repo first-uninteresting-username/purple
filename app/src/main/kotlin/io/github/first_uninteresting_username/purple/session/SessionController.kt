@@ -263,7 +263,9 @@ class SessionController(
         val input = cfg.input.copy(textMode = on, locked = locked)
         current = cfg.copy(input = input)
         val profile = CapabilityProfile.forModel(input.model)
-        scope.launch { session.updateContext(SetupBuilder.systemInstruction(input), null, supported = profile.contextUpdate) }
+        // The instruction is rebuilt for the level in effect (reply length), not the configured default.
+        val instruction = SetupBuilder.systemInstruction(input.copy(thinking = thinking))
+        scope.launch { session.updateContext(instruction, null, supported = profile.contextUpdate) }
     }
 
     /** A message typed in text mode: shown as the user's line and sent to the model. */
