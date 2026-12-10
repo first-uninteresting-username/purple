@@ -1,6 +1,6 @@
 # Purple — Android assistant app plan
 
-Name: **Purple**. It's only a name: do not use purple branding (colour comes from dynamic colour).
+Name: **Purple**. The launcher icon is purple (user, 2026-12-10); in-app colour comes from dynamic colour.
 
 Status: in discussion (started 2026-12-09). Each section records decisions and the reason.
 
