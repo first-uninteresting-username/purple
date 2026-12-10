@@ -67,6 +67,8 @@ data class SheetUiState(
     val cameraOn: Boolean = false,
     val sharingScreen: Boolean = false,
     val thinkingHarder: Boolean = false,
+    /** Running cost of this conversation ("$0.004 this conversation"); null = not shown. */
+    val cost: String? = null,
 )
 
 data class SheetActions(
@@ -120,6 +122,9 @@ fun AssistantSheet(
             state.confirmation?.let { ConfirmChip(it, actions) }
             SourceCards(state.sources, actions.onOpenSource)
             SheetToolbar(state, actions)
+            state.cost?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

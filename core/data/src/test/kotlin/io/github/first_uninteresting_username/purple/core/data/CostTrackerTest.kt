@@ -55,6 +55,13 @@ class CostTrackerTest {
         assertThat(dao.rows.first().inputTokens).isEqualTo(2)
     }
 
+    @Test fun `geminiCost prices a sample without recording it`() {
+        assertThat(tracker.geminiCost("test", GeminiUsageSample(promptTokenCount = 3))).isWithin(1e-9).of(3.0)
+        assertThat(tracker.geminiCost("gemini-9-unknown", GeminiUsageSample(promptTokenCount = 1920, promptByModality = mapOf(Modality.AUDIO to 1920))))
+            .isWithin(1e-9).of(0.005)
+        assertThat(dao.rows).isEmpty()
+    }
+
     @Test fun `unknown models fall back to gemini-4-live prices`() = runTest {
         tracker.recordGemini(1, "gemini-9-unknown", GeminiUsageSample(promptTokenCount = 1920, promptByModality = mapOf(Modality.AUDIO to 1920)))
         assertThat(dao.rows.single().costUsd).isWithin(1e-9).of(0.005)

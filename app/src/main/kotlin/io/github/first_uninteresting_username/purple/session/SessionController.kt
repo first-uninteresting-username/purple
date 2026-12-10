@@ -91,6 +91,8 @@ class SessionController(
         val muted: Boolean = false,
         val thinkingHarder: Boolean = false,
         val sources: List<SourceCard> = emptyList(),
+        /** Gemini + Exa spend of this session, USD. */
+        val costUsd: Double = 0.0,
     )
 
     private val machine = SessionStateMachine()
@@ -324,6 +326,8 @@ class SessionController(
             thoughtsTokenCount = u.thoughtsTokens,
             toolUsePromptTokenCount = u.toolUsePromptTokens,
         )
+        val cost = runCatching { tracker.geminiCost(model, sample) }.getOrDefault(0.0)
+        extras.update { it.copy(costUsd = it.costUsd + cost) }
         scope.launch {
             runCatching { tracker.recordGemini(null, model, sample) }.getOrNull()?.let(::onCap)
         }
@@ -331,6 +335,7 @@ class SessionController(
 
     /** Exa calls priced by the client (N14 wires this from the Exa client's usage callback). */
     fun recordExa(kind: String, usd: Double) {
+        extras.update { it.copy(costUsd = it.costUsd + usd) }
         val tracker = costTracker ?: return
         scope.launch { runCatching { tracker.recordExa(null, kind, usd) }.getOrNull()?.let(::onCap) }
     }
@@ -398,6 +403,7 @@ class SessionController(
         confirmation = s.confirmation?.summary,
         muted = x.muted,
         thinkingHarder = x.thinkingHarder,
+        cost = ExaWiring.costLabel(x.costUsd),
     )
 
     private fun Map<String, Int>.toModalities(): Map<Modality, Int> =

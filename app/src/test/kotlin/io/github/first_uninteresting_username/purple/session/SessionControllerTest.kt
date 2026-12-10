@@ -289,6 +289,7 @@ class SessionControllerTest {
         runCurrent()
         assertThat(usage.rows).hasSize(1)
         assertThat(usage.rows.single().costUsd).isGreaterThan(0.0)
+        assertThat(c.ui.value.cost).endsWith("this conversation")
     }
 
     @Test fun `invalid key shows an error with retry`() = runTest {

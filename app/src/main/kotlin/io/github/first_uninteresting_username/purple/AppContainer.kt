@@ -20,10 +20,8 @@ import io.github.first_uninteresting_username.purple.core.live.state.ErrorReason
 import io.github.first_uninteresting_username.purple.core.live.state.SessionEffect
 import io.github.first_uninteresting_username.purple.core.tools.ToolRegistry
 import io.github.first_uninteresting_username.purple.core.tools.Unlocker
-import io.github.first_uninteresting_username.purple.core.tools.exa.ExaClient
-import io.github.first_uninteresting_username.purple.core.tools.exa.ExaSource
 import io.github.first_uninteresting_username.purple.core.tools.exa.ExaTools
-import io.github.first_uninteresting_username.purple.core.tools.exa.ExaUsage
+import io.github.first_uninteresting_username.purple.session.ExaWiring
 import io.github.first_uninteresting_username.purple.session.SessionConfig
 import io.github.first_uninteresting_username.purple.session.SessionController
 import io.github.first_uninteresting_username.purple.session.SessionMessages
@@ -101,11 +99,10 @@ class AppContainer(private val context: Context) {
         scope: CoroutineScope,
         unlocker: Unlocker,
         effects: (SessionEffect) -> Unit,
-        onSources: (List<ExaSource>) -> Unit = {},
-        onExaUsage: (ExaUsage) -> Unit = {},
     ): SessionController {
-        val exa = ExaTools(ExaClient(http, apiKey = { exaKey }, onUsage = onExaUsage), onSources = onSources)
-        return SessionController(
+        lateinit var controller: SessionController
+        val exa = ExaWiring.tools(http, apiKey = { exaKey }, controller = { controller })
+        controller = SessionController(
             scope = scope,
             connector = GenAiLiveConnector(apiKey = { geminiKey }),
             audio = AndroidAssistantAudio(context),
@@ -115,6 +112,7 @@ class AppContainer(private val context: Context) {
             unlocker = unlocker,
             effects = effects,
         )
+        return controller
     }
 
     suspend fun hasGeminiKey(): Boolean = keys.isSet(ApiKeyKind.GEMINI).first()

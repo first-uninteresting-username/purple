@@ -26,6 +26,10 @@ class CostTracker(
     private val prices: (model: String) -> GeminiPrices? = { GeminiPrices.bundled[it] },
     private val monthlyCapUsd: () -> Double? = { null },
 ) {
+    /** What [sample] costs on [model] (same table as [recordGemini]); for live session totals. */
+    fun geminiCost(model: String, sample: GeminiUsageSample): Double =
+        GeminiCostCalculator.cost(sample, prices(model) ?: GeminiPrices.Gemini4Live).totalUsd
+
     suspend fun recordGemini(conversationId: Long?, model: String, sample: GeminiUsageSample): CapCrossing? {
         val table = prices(model) ?: GeminiPrices.Gemini4Live
         val cost = GeminiCostCalculator.cost(sample, table)
