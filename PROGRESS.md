@@ -36,7 +36,7 @@ each section.
 - [x] N8 `:feature:sheet` UI: presence shape composable (MaterialShapes + Morph, Soft & calm
       mapping, expressive springs, subtle amplitude reaction, reduced-motion cross-fade), captions,
       source cards, FloatingToolbar, confirm chip; Roborazzi screenshot tests per state.
-- [ ] N9 `:core:audio`: AudioRecord 16 kHz mono PCM (`VOICE_COMMUNICATION`, AEC/NS/AGC when
+- [x] N9 `:core:audio`: AudioRecord 16 kHz mono PCM (`VOICE_COMMUNICATION`, AEC/NS/AGC when
       available), AudioTrack 24 kHz output with a flushable jitter buffer (flush on interrupt),
       amplitude flow for the shape, audio focus (duck others, stop on calls). Pure logic (buffer,
       amplitude smoothing, focus decisions) test-first on the JVM; platform glue thin.
@@ -100,6 +100,13 @@ each section.
   verified on every run. Re-record: run the CI workflow manually with `record_screenshots=true`,
   download the `screenshots` artifact, commit it. Test-only neutral green-grey colour schemes
   (the app uses dynamic colour).
+
+- N9: Purple requests `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` with `setWillPauseWhenDucked(true)` and
+  ducks itself to 30% when asked; transient or permanent focus loss pauses model output (kept in the
+  buffer, mic stays open). Calls are detected from `AudioManager` mode changes (ringing, in call,
+  VoIP in another app), which needs no phone permission, and end the session. Jitter buffer: 60 ms
+  prebuffer, re-armed after an underrun or end of turn, 30 s cap (oldest dropped). Amplitude =
+  RMS dBFS mapped -60..-3 dB → 0..1, one-pole 80 ms smoothing.
 
 ## Stubbed / not started (outside N1–N8)
 - Empty modules: `:core:audio`, `:core:vision`, `:a11yservice`, `:feature:history`,
