@@ -41,7 +41,9 @@ import io.github.first_uninteresting_username.purple.core.data.backup.BackupServ
 import io.github.first_uninteresting_username.purple.core.data.db.MemoryEntity
 import kotlinx.coroutines.flow.map
 import io.github.first_uninteresting_username.purple.core.data.db.RoomHistoryStore
+import io.github.first_uninteresting_username.purple.core.tools.device.DeviceTools
 import io.github.first_uninteresting_username.purple.core.tools.memory.Memory
+import io.github.first_uninteresting_username.purple.session.AndroidDeviceActions
 import io.github.first_uninteresting_username.purple.core.tools.screen.ScreenAccess
 import io.github.first_uninteresting_username.purple.core.tools.screen.ScreenContext
 import io.github.first_uninteresting_username.purple.core.tools.screen.ScreenTools
@@ -82,6 +84,8 @@ class AppContainer(private val context: Context) {
 
     @Volatile private var t3: T3Wiring? = null
 
+    private val deviceTools by lazy { DeviceTools(AndroidDeviceActions(context)) }
+
     private val screenTools by lazy {
         ScreenTools(object : ScreenAccess {
             override fun latest() = host.screen?.let { ScreenContext(it.text, it.jpeg != null, it.app) }
@@ -111,7 +115,7 @@ class AppContainer(private val context: Context) {
         t3 = keys.get(ApiKeyKind.T3_CREDENTIAL)?.let(T3Credentials::decode)
             ?.takeUnless { it.expired(System.currentTimeMillis()) }
             ?.let { T3Wiring(scope, http, it, controller) }
-        val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty() + memoryTools.all + screenTools.all
+        val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty() + memoryTools.all + screenTools.all + deviceTools.all
         val registry = ToolRegistry(tools).withEnabled(s.disabledTools.associateWith { false })
         return SessionConfig(
             input = SetupInput(
