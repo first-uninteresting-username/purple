@@ -65,6 +65,7 @@ import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -288,14 +289,15 @@ private fun rememberFollowingScroll(): ScrollState {
     val scroll = rememberScrollState()
     var follow by remember { mutableStateOf(true) }
     LaunchedEffect(scroll) {
-        snapshotFlow { scroll.isScrollInProgress }.filter { !it }.collect {
+        // Only when a scroll ends: before the first layout maxValue is Int.MAX_VALUE.
+        snapshotFlow { scroll.isScrollInProgress }.drop(1).filter { !it }.collect {
             follow = scroll.value >= scroll.maxValue - FOLLOW_SLOP_PX
         }
     }
     // Driven by layout (maxValue), not by the text: the first pass and every new line land after
     // measuring, so the newest line is really in view.
     LaunchedEffect(scroll) {
-        snapshotFlow { scroll.maxValue }.collect { max ->
+        snapshotFlow { scroll.maxValue }.filter { it != Int.MAX_VALUE }.collect { max ->
             if (follow) {
                 // A drag in progress outranks this scroll and cancels it; the user wins.
                 try { scroll.scrollTo(max) } catch (e: CancellationException) { currentCoroutineContext().ensureActive() }
