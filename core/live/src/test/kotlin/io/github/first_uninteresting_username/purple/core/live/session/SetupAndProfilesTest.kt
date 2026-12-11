@@ -79,6 +79,20 @@ class SetupAndProfilesTest {
         }
     }
 
+    @Test fun `text mode at medium and high steers lists, tables and code to show_formatted`() {
+        val withTool = ToolRegistry(listOf(tool("quick_search", lock = true), tool("show_formatted", lock = true)))
+        fun instr(level: ThinkingLevel?, text: Boolean = true, reg: ToolRegistry = withTool) =
+            SetupBuilder.build(input(thinking = level).copy(textMode = text, registry = reg)).systemInstruction
+        assertThat(instr(ThinkingLevel.MEDIUM)).contains(SetupBuilder.FORMATTED)
+        assertThat(instr(ThinkingLevel.HIGH)).contains(SetupBuilder.FORMATTED)
+        assertThat(instr(ThinkingLevel.HIGH).indexOf(SetupBuilder.FORMATTED)).isGreaterThan(instr(ThinkingLevel.HIGH).indexOf("typing to you"))
+        assertThat(instr(null)).doesNotContain(SetupBuilder.FORMATTED)
+        assertThat(instr(ThinkingLevel.LOW)).doesNotContain(SetupBuilder.FORMATTED)
+        assertThat(instr(ThinkingLevel.HIGH, text = false)).doesNotContain(SetupBuilder.FORMATTED)
+        assertThat(instr(ThinkingLevel.HIGH, reg = registry)).doesNotContain(SetupBuilder.FORMATTED)
+        assertThat(instr(ThinkingLevel.HIGH, reg = withTool.withEnabled(mapOf("show_formatted" to false)))).doesNotContain(SetupBuilder.FORMATTED)
+    }
+
     @Test fun `thinking mode forces non-blocking declarations`() {
         val setup = SetupBuilder.build(input(thinking = ThinkingLevel.MEDIUM))
         assertThat(setup.thinkingLevel).isEqualTo(ThinkingLevel.MEDIUM)

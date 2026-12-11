@@ -268,6 +268,17 @@ class SessionController(
         scope.launch { session.updateContext(instruction, null, supported = profile.contextUpdate) }
     }
 
+    /**
+     * `show_formatted`: a markdown card in the text-mode conversation. False when the user isn't
+     * reading (voice mode or no session), so the model says it instead.
+     */
+    fun showFormatted(markdown: String): Boolean {
+        if (!extras.value.textMode || !state.value.phase.isLive) return false
+        captions.addFormatted(markdown)
+        extras.update { it.copy(captions = captions.lines) }
+        return true
+    }
+
     /** A message typed in text mode: shown as the user's line and sent to the model. */
     fun sendTyped(text: String) {
         val message = text.trim()

@@ -24,6 +24,9 @@ data class SetupInput(
 )
 
 object SetupBuilder {
+    /** The display tool's name (core:tools `DisplayTools`). */
+    private const val SHOW_FORMATTED = "show_formatted"
+
     /**
      * Live native-audio models only answer in audio, so text mode still gets audio: the app mutes
      * it and shows the output transcription. This tells the model to write for reading; the reply
@@ -31,6 +34,13 @@ object SetupBuilder {
      */
     const val TEXT_MODE = """Right now the user is typing to you and reads your replies on screen; your voice is not played.
 Reply as in a chat, in plain sentences without markdown, keeping to the reply length above."""
+
+    /**
+     * Text mode at Medium/High (user, 2026-12-11): longer answers may be formatted. The reply itself
+     * is a speech transcript and can't carry markdown, so formatted parts go through the
+     * `show_formatted` tool, which shows a card in the conversation.
+     */
+    const val FORMATTED = """When part of an answer reads better formatted (a list, steps, a table, code), put that part in show_formatted as markdown instead of saying it, and say in a sentence what you've shown."""
 
     const val PERSONA = """You are Purple, a voice assistant on the user's Android phone.
 Never use markdown, lists or URLs in speech; name sources in words ("according to the BBC").
@@ -79,7 +89,13 @@ If a tool says the phone is locked or a contact isn't visible to Purple, tell th
             append("\nThe phone is locked: personal tools (contacts, messages, calendar, memory, history, phone control) ")
             append("need the user to unlock first.")
         }
-        if (input.textMode) append("\n\n").append(TEXT_MODE.trimIndent())
+        if (input.textMode) {
+            append("\n\n").append(TEXT_MODE.trimIndent())
+            val level = input.thinking?.takeIf { profile.supportsThinking(it) }
+            if ((level == ThinkingLevel.MEDIUM || level == ThinkingLevel.HIGH) && input.registry.isEnabled(SHOW_FORMATTED)) {
+                append('\n').append(FORMATTED)
+            }
+        }
         if (input.memories.isNotEmpty()) {
             append("\n\nThings the user asked you to remember:")
             input.memories.forEach { append("\n- ").append(it.replace('\n', ' ')) }

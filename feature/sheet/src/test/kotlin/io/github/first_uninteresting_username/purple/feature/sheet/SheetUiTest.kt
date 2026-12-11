@@ -79,6 +79,17 @@ class SheetUiTest {
         assertThat(events).containsExactly("send:Hello", "text:false").inOrder()
     }
 
+    @Test fun `a formatted card renders its markdown, not the symbols`() {
+        show(SheetUiState(Presence.Listening, textMode = true, captions = listOf(
+            CaptionLine(1, Speaker.Model, "## Steps\n1. **Preheat** the oven\n- `code`", formatted = true),
+        )))
+        compose.onNodeWithText("Steps").assertIsDisplayed()
+        compose.onNodeWithText("Preheat the oven").assertIsDisplayed()
+        compose.onNodeWithText("1.").assertIsDisplayed()
+        compose.onNodeWithText("code").assertIsDisplayed()
+        compose.onNodeWithText("## Steps", substring = true).assertDoesNotExist()
+    }
+
     @Test fun `type toggle turns text mode on`() {
         show(SheetUiState(Presence.Listening))
         compose.onNodeWithContentDescription("Type").performClick()

@@ -18,7 +18,7 @@ class CaptionLog(
     /** A line is finished (speaker changed, turn ended or [finish]): history writes it. */
     private val onLineDone: (Speaker, String) -> Unit = { _, _ -> },
 ) {
-    private data class Entry(val id: Long, val speaker: Speaker, val text: StringBuilder, var open: Boolean)
+    private data class Entry(val id: Long, val speaker: Speaker, val text: StringBuilder, var open: Boolean, val formatted: Boolean = false)
 
     private val entries = mutableListOf<Entry>()
     private var nextId = 1L
@@ -30,7 +30,7 @@ class CaptionLog(
     }
 
     val lines: List<CaptionLine>
-        get() = entries.takeLast(max).map { CaptionLine(it.id, it.speaker, it.text.toString().trim()) }
+        get() = entries.takeLast(max).map { CaptionLine(it.id, it.speaker, it.text.toString().trim(), it.formatted) }
 
     fun append(speaker: Speaker, chunk: String) {
         if (chunk.isBlank() && entries.lastOrNull()?.let { it.open && it.speaker == speaker } != true) return
@@ -41,6 +41,14 @@ class CaptionLog(
             last?.let(::close)
             entries += Entry(nextId++, speaker, StringBuilder(chunk), open = true)
         }
+    }
+
+    /** A `show_formatted` card (markdown): the model's own finished line; speech after it starts a new one. */
+    fun addFormatted(markdown: String) {
+        entries.lastOrNull()?.let(::close)
+        val e = Entry(nextId++, Speaker.Model, StringBuilder(markdown), open = true, formatted = true)
+        entries += e
+        close(e)
     }
 
     fun endTurn() {

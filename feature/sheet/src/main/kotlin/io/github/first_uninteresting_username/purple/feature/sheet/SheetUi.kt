@@ -72,7 +72,8 @@ import io.github.first_uninteresting_username.purple.core.live.state.Presence
 
 enum class Speaker { User, Model }
 
-data class CaptionLine(val id: Long, val speaker: Speaker, val text: String)
+/** [formatted] = a `show_formatted` card: [text] is markdown, rendered in text mode. */
+data class CaptionLine(val id: Long, val speaker: Speaker, val text: String, val formatted: Boolean = false)
 
 data class SourceCard(val url: String, val title: String?, val domain: String)
 
@@ -284,9 +285,12 @@ fun Conversation(lines: List<CaptionLine>, modifier: Modifier = Modifier) {
                         shape = RoundedCornerShape(18.dp),
                         color = if (user) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = if (user) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.widthIn(max = 320.dp),
+                        // Cards (tables, code) get the full width; spoken lines stay bubbles.
+                        modifier = if (line.formatted) Modifier.fillMaxWidth() else Modifier.widthIn(max = 320.dp),
                     ) {
-                        Text(line.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+                        val inner = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        if (line.formatted) FormattedText(line.text, inner)
+                        else Text(line.text, style = MaterialTheme.typography.bodyLarge, modifier = inner)
                     }
                 }
             }

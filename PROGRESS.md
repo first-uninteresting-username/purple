@@ -330,6 +330,11 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   `AndroidLocationSource` (permission dialog asks fine + coarse and accepts either; never prompts
   while locked), the `locationOnLockScreen` setting (DataStore, backup, settings switch) wraps the
   tool with `requiringUnlock()` when off, and the weather tool's "here" checks it too.
+- B9: formatted text in text mode (user: yes). Live native audio can't put markdown in its
+  transcript, so it's a tool: `show_formatted` (`:core:tools/display`), a markdown parser in
+  `:core:live/text` (pure JVM, tested), `FormattedText` in the sheet, `CaptionLog.addFormatted`
+  (a finished model line, recorded to history). `SetupBuilder.FORMATTED` is added in text mode at
+  Medium/High when the tool is enabled. New baseline `sheet_text_mode_formatted`.
 - The earlier question "thinking escalation reseeds instead of resuming, OK?" is settled: the
   user's brief for this batch builds on it.
 
@@ -401,6 +406,10 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   ~20 s or "couldn't get a fix". Locked: off by default (asks to unlock); turn on Settings →
   "Location on the lock screen" and it answers locked. Also check it works while the assistant
   sheet is over another app (foreground location access).
+- Formatted text: text mode at Medium or High, ask "steps to make pancakes", "compare km and
+  miles for 5, 10, 21 km in a table", "a Kotlin function that reverses a string": a card with a
+  list / table / code block appears, plus a short sentence. At Fast/Low or in voice no cards.
+  History shows the card as its markdown source.
 - Google search removal: after updating from an older build, history still opens (DB v1 → v2
   migration keeps every conversation); Settings has no Google search line; web questions still
   use Exa with source cards.
@@ -419,7 +428,7 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   (the running one is shown).
 
 ## Questions for the user
-- Text mode at higher thinking levels: formatted replies? (location answered 2026-12-11, see B8)
+- None open. (Location and formatted-text questions answered 2026-12-11, see B8, B9.)
 
 ## Run log
 - Auto run 1 (2026-12-10 11:29): opened draft PR #2; D1–D16 built, each pushed and checked on CI

@@ -58,6 +58,13 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   `realtimeInput.text`; the conversation shows full lines (scrollable, selectable) with an input
   field above the toolbar. No silence timeout in text mode. The same corner button (a mic) goes
   back to voice. Each new session starts in voice.
+- Formatted replies in text mode (user, 2026-12-11): at Medium and High the model may show lists,
+  steps, tables and code formatted. The reply itself is a speech transcript and can't carry
+  markdown, so it calls `show_formatted(markdown)`, which adds a card to the conversation (full
+  width; headings, lists, tables, code blocks, quotes, bold/italic/inline code; links shown, not
+  opened) and says a sentence about it. The tool is always declared, but the instruction only
+  steers to it in text mode at Medium/High; outside text mode it fails with "say it instead".
+  Cards are recorded in history as the model's line (markdown source).
 
 ### Gemini API usage & cost (checked against pricing page, 2026-12-09)
 - All users use the paid Gemini API (billing-enabled project, own key).
@@ -87,8 +94,9 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   speech. A level switch carries the matching instruction: reseeded sessions start with it, resumed
   ones (Low↔Medium↔High) get it as a context update right after setup. No `maxOutputTokens` is set,
   so nothing caps the longer replies. Models without thinking levels stay at the Fast rule.
-  Text mode keeps the same length rule (its note only says replies are read, still no markdown);
-  switching text mode or the level rebuilds the instruction for both.
+  Text mode keeps the same length rule (its note only says replies are read, still no markdown;
+  at Medium/High formatted parts go to `show_formatted`, see "Modes"); switching text mode or the
+  level rebuilds the instruction for both.
 
 ### History, memory, language, voice
 - History: text transcripts (input + output audio transcription) + source cards + screenshot

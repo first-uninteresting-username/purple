@@ -70,6 +70,19 @@ class CaptionLogTest {
             .containsExactly("turn 8", "turn 9", "turn 10").inOrder()
     }
 
+    @Test fun `a formatted card is its own finished line between spoken lines`() {
+        val done = mutableListOf<String>()
+        val log = CaptionLog(onLineDone = { s, t -> done += "$s:$t" })
+        log.append(Speaker.Model, "Here are the steps.")
+        log.addFormatted("1. Preheat\n2. Bake")
+        log.append(Speaker.Model, "Anything else?")
+        assertThat(log.lines.map { it.text to it.formatted }).containsExactly(
+            "Here are the steps." to false, "1. Preheat\n2. Bake" to true, "Anything else?" to false,
+        ).inOrder()
+        assertThat(done).containsExactly("Model:Here are the steps.", "Model:1. Preheat\n2. Bake").inOrder()
+        assertThat(log.history().map { it.text }).contains("1. Preheat\n2. Bake")
+    }
+
     @Test fun `history keeps the whole transcript as turns`() {
         val log = CaptionLog(max = 1)
         log.append(Speaker.User, "Hi")

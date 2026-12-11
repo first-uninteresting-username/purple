@@ -101,5 +101,17 @@ class SheetScreenshotTest {
         "sheet_text_mode", Presence.Listening,
         state = SheetUiState(Presence.Listening, captions + CaptionLine(3, Speaker.User, "And on Saturday?"), textMode = true, thinkingChoices = choices(null)),
     )
+    @Test fun textModeFormatted() = capture(
+        "sheet_text_mode_formatted", Presence.Listening,
+        state = SheetUiState(
+            Presence.Listening,
+            listOf(
+                CaptionLine(1, Speaker.User, "Convert 5, 10 and 21 km to miles"),
+                CaptionLine(2, Speaker.Model, "Here they are in a table."),
+                CaptionLine(3, Speaker.Model, "| km | miles |\n|---|---|\n| 5 | **3.1** |\n| 10 | 6.2 |\n| 21 | 13.0 |\n\nWorked out with `km × 0.621`:\n1. Multiply\n2. Round to one decimal", formatted = true),
+            ),
+            textMode = true, thinkingChoices = choices(null),
+        ),
+    )
     @Test fun speakingReducedMotion() = capture("sheet_speaking_reduced_motion", Presence.Speaking, reducedMotion = true)
 }

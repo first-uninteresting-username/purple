@@ -105,7 +105,7 @@ class AppContainer(private val context: Context) {
 
     /** Built-in tool names for the per-tool toggles in settings. */
     val builtInToolNames: List<String> by lazy {
-        (sessionTools.all + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + locationTools.all + weatherTools.all + codeTools.all).map { it.spec.name } +
+        (sessionTools.all + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + locationTools.all + weatherTools.all + codeTools.all + displayTools.all).map { it.spec.name } +
             listOf("quick_search", "search", "read_url", "research", "t3_list_threads", "t3_read_thread", "t3_send_message", "t3_start_thread")
     }
 
@@ -126,6 +126,11 @@ class AppContainer(private val context: Context) {
         kotlinx.coroutines.withTimeoutOrNull(3_000) {
             runCatching { io.github.first_uninteresting_username.purple.session.AndroidJsEngine.probe(context) }.getOrDefault(false)
         }?.let { codeSupported = it }
+    }
+
+    /** show_formatted: markdown cards in the text-mode conversation. */
+    private val displayTools by lazy {
+        io.github.first_uninteresting_username.purple.core.tools.display.DisplayTools(show = { md -> host.controller.showFormatted(md) })
     }
 
     /** get_location: LocationManager (no Play services) + public Nominatim for the place name. */
@@ -161,7 +166,7 @@ class AppContainer(private val context: Context) {
         val s = settings.current()
         val location = if (s.locationOnLockScreen) locationTools.all else locationTools.all.map { it.requiringUnlock() }
         val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty() + memoryTools.all +
-            screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + location + weatherTools.all + mcpTools +
+            screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + location + weatherTools.all + displayTools.all + mcpTools +
             (if (codeSupported == true) codeTools.all else emptyList())
         val scoped = if (s.lockScreenScope == LockScreenScope.EVERYTHING_REQUIRES_UNLOCK) tools.map { it.requiringUnlock() } else tools
         // Closing Purple always works, locked or not.
