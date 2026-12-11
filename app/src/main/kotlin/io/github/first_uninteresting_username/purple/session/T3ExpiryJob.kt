@@ -54,7 +54,16 @@ class T3ExpiryJob : JobService() {
         private const val PREFS = "t3_expiry"
         private const val KEY_NOTIFIED = "notified"
 
+        /** Called from Application.onCreate: a refused job must never stop the app from starting. */
         fun schedule(context: Context) {
+            try {
+                scheduleJob(context)
+            } catch (e: RuntimeException) {
+                android.util.Log.w("T3ExpiryJob", "Couldn't schedule the T3 expiry check", e)
+            }
+        }
+
+        private fun scheduleJob(context: Context) {
             val js = context.getSystemService(JobScheduler::class.java)
             if (js.getPendingJob(JOB_ID) != null) return
             js.schedule(
