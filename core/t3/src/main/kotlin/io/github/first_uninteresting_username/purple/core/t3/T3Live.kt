@@ -24,6 +24,10 @@ interface T3Link {
     fun shell(): Flow<ShellEvent>
     suspend fun launchThread(projectId: String, title: String, text: String, defaults: ThreadDefaults): String
     suspend fun sendMessage(threadId: String, text: String)
+    /** An `orchestration.dispatchCommand` built by [T3Commands]. */
+    suspend fun dispatch(command: kotlinx.serialization.json.JsonObject)
+    /** Any read RPC (e.g. `server.getConfig`). */
+    suspend fun call(method: String, payload: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonElement
     fun close()
 }
 

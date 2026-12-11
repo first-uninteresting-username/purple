@@ -11,8 +11,16 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
-/** How a new thread runs: copied from the project / the user's newest thread (docs/t3code.md). */
-data class ThreadDefaults(val modelSelection: JsonObject, val runtimeMode: String)
+/**
+ * How a new thread runs: copied from the project / the user's newest thread (docs/t3code.md), or
+ * chosen by the user. [workspace] is a `workspaceStrategy` (default: the project folder).
+ */
+data class ThreadDefaults(
+    val modelSelection: JsonObject,
+    val runtimeMode: String,
+    val interactionMode: String = "default",
+    val workspace: JsonObject = T3Commands.ROOT,
+)
 
 /** The orchestration calls Purple makes over one [T3RpcConnection]. */
 class T3Orchestration(private val rpc: T3RpcConnection, private val newId: () -> String = { UUID.randomUUID().toString() }) : T3Link {
@@ -31,8 +39,8 @@ class T3Orchestration(private val rpc: T3RpcConnection, private val newId: () ->
             put("title", title)
             put("modelSelection", defaults.modelSelection)
             put("runtimeMode", defaults.runtimeMode)
-            put("interactionMode", "default")
-            putJsonObject("workspaceStrategy") { put("type", "root") }
+            put("interactionMode", defaults.interactionMode)
+            put("workspaceStrategy", defaults.workspace)
             putJsonObject("initialMessage") { put("text", text); put("attachments", JsonArray(emptyList())) }
         })
         return (result as? JsonObject)?.str("threadId") ?: threadId
@@ -52,6 +60,12 @@ class T3Orchestration(private val rpc: T3RpcConnection, private val newId: () ->
             putJsonObject("dispatchMode") { put("type", "queue_after_active") }
         })
     }
+
+    override suspend fun dispatch(command: JsonObject) {
+        rpc.call("orchestration.dispatchCommand", command)
+    }
+
+    override suspend fun call(method: String, payload: JsonObject) = rpc.call(method, payload)
 
     companion object {
         /** Model and runtime mode for a new thread in [projectId], or null when nothing to copy. */

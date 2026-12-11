@@ -106,7 +106,8 @@ class AppContainer(private val context: Context) {
     /** Built-in tool names for the per-tool toggles in settings. */
     val builtInToolNames: List<String> by lazy {
         (sessionTools.all + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + locationTools.all + weatherTools.all + codeTools.all + displayTools.all).map { it.spec.name } +
-            listOf("quick_search", "search", "read_url", "research", "t3_list_threads", "t3_read_thread", "t3_send_message", "t3_start_thread")
+            listOf("quick_search", "search", "read_url", "research", "t3_list_threads", "t3_read_thread", "t3_send_message", "t3_answer", "t3_start_thread",
+                "t3_configure_thread", "t3_stop_thread", "t3_archive_thread", "t3_delete_thread", "t3_list_models")
     }
 
     val debugLog = DebugLog()

@@ -24,6 +24,8 @@ class T3LiveTest {
         override fun shell(): Flow<ShellEvent> = events.receiveAsFlow()
         override suspend fun launchThread(projectId: String, title: String, text: String, defaults: ThreadDefaults) = "new".also { sent += "launch:$text" }
         override suspend fun sendMessage(threadId: String, text: String) { sent += "send:$threadId:$text" }
+        override suspend fun dispatch(command: kotlinx.serialization.json.JsonObject) { sent += "dispatch:$command" }
+        override suspend fun call(method: String, payload: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonElement = kotlinx.serialization.json.JsonObject(emptyMap())
         override fun close() { closed = true; events.close() }
     }
 

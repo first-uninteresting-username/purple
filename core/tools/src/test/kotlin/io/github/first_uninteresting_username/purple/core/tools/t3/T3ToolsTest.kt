@@ -3,7 +3,6 @@ package io.github.first_uninteresting_username.purple.core.tools.t3
 import com.google.common.truth.Truth.assertThat
 import io.github.first_uninteresting_username.purple.core.t3.T3Exception
 import io.github.first_uninteresting_username.purple.core.t3.T3Failure
-import io.github.first_uninteresting_username.purple.core.t3.T3Message
 import io.github.first_uninteresting_username.purple.core.t3.T3Project
 import io.github.first_uninteresting_username.purple.core.t3.T3Shell
 import io.github.first_uninteresting_username.purple.core.t3.T3Thread
@@ -12,6 +11,7 @@ import io.github.first_uninteresting_username.purple.core.t3.ThreadStatus
 import io.github.first_uninteresting_username.purple.core.tools.SideEffect
 import io.github.first_uninteresting_username.purple.core.tools.ToolResult
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -22,7 +22,7 @@ import org.junit.Test
 class T3ToolsTest {
     private val model = JsonObject(mapOf("instanceId" to JsonPrimitive("claudeAgent"), "model" to JsonPrimitive("claude-opus-5-5")))
     private fun thread(id: String, project: String, title: String, status: ThreadStatus, updated: String, needsAnswer: Boolean = false, error: String? = null) =
-        T3Thread(id, project, title, status, needsAnswer, error, model, "full-access", updated, false)
+        T3Thread(id, project, title, status, needsAnswer, error, model, "full-access", updated, false, pendingRequestId = if (needsAnswer) "r1" else null)
 
     private val shell = T3Shell(
         1,
@@ -40,9 +40,17 @@ class T3ToolsTest {
         val watched = mutableListOf<String>()
         var failure: T3Exception? = null
         override suspend fun shell(): T3Shell { failure?.let { throw it }; return shell }
-        override suspend fun messages(threadId: String) = listOf(T3Message(true, "please fix", null), T3Message(false, "Fixed: the token was expired.", null))
-        override suspend fun launchThread(projectId: String, title: String, text: String, defaults: ThreadDefaults) = "new".also { log += "launch:$projectId:$title:$text:${defaults.runtimeMode}" }
+        var transcriptJson = """{"items":[{"item":{"type":"user_message","text":"please fix"}},{"item":{"type":"assistant_message","text":"Fixed: the token was expired."}}]}"""
+        var configJson = """{"providers":[]}"""
+        override suspend fun transcript(threadId: String) = Json.parseToJsonElement(transcriptJson).jsonObject
+        override suspend fun launchThread(projectId: String, title: String, text: String, defaults: ThreadDefaults) = "new".also {
+            log += "launch:$projectId:$title:$text:${defaults.runtimeMode}"
+            launched = defaults
+        }
+        var launched: ThreadDefaults? = null
         override suspend fun sendMessage(threadId: String, text: String) { log += "send:$threadId:$text" }
+        override suspend fun dispatch(command: JsonObject) { log += "dispatch:$command" }
+        override suspend fun serverConfig() = Json.parseToJsonElement(configJson).jsonObject
         override fun watch(threadId: String) { watched += threadId }
     }
 
@@ -117,5 +125,97 @@ class T3ToolsTest {
         assertThat((tools.listThreads.invoke(JsonObject(emptyMap())) as ToolResult.Error).message).contains("pair again")
         fake.failure = T3Exception(T3Failure.Network, "down")
         assertThat((tools.readThread.invoke(args("thread" to "x")) as ToolResult.Error).message).contains("Can't reach")
+    }
+
+    private val approval = """{"items":[{"item":{"type":"approval_request","requestId":"r1","requestKind":"command","prompt":"npm publish"}}]}"""
+    private val questions = """{"items":[{"item":{"type":"user_input_request","requestId":"r1","questions":[
+        {"id":"q1","header":"Env","question":"Which environment?","options":[{"label":"Staging","description":"s","value":"stg"},{"label":"Prod","description":"p"}]},
+        {"id":"q2","header":"Checks","question":"Which checks?","multiSelect":true,"options":[{"label":"Lint","description":"l"},{"label":"Tests","description":"t"}]}]}}]}"""
+    private val config = """{"providers":[{"instanceId":"claudeAgent","displayName":"Claude","enabled":true,"installed":true,"models":[
+        {"slug":"claude-opus-5-5","name":"Claude Opus 5.5","isCustom":false,"isDefault":true,
+         "capabilities":{"optionDescriptors":[{"id":"effort","label":"Effort","type":"select","role":"reasoning","options":[{"id":"low","label":"Low"},{"id":"high","label":"High"}]}]}},
+        {"slug":"claude-sonnet-5-5","name":"Claude Sonnet 5.5","isCustom":false,"capabilities":null}]}]}"""
+    private fun argsJ(json: String) = Json.parseToJsonElement(json).jsonObject
+
+    @Test fun `every thread-changing tool confirms and delete is a delete`() {
+        listOf(tools.answer, tools.stopThread, tools.archiveThread, tools.deleteThread, tools.configureThread).forEach {
+            assertThat(it.spec.sideEffect.needsConfirmation).isTrue()
+            assertThat(it.spec.lockScreenAllowed).isFalse()
+        }
+        assertThat(tools.deleteThread.spec.sideEffect).isEqualTo(SideEffect.Deletes)
+        assertThat(tools.listModels.spec.sideEffect).isEqualTo(SideEffect.None)
+        assertThat(tools.answer.spec.confirmSummary!!(argsJ("""{"thread":"contact form","decision":"accept"}""")))
+            .isEqualTo("Answer the T3 thread “contact form”: approve?")
+    }
+
+    @Test fun `reading a waiting thread tells what it asks`() = runTest {
+        fake.transcriptJson = approval
+        val r = tools.readThread.invoke(args("thread" to "t3")) as ToolResult.Ok
+        assertThat(r.value["waiting_for"]!!.jsonPrimitive.content).contains("npm publish")
+        assertThat(cards.single().second).contains("npm publish")
+    }
+
+    @Test fun `answer an approval with a decision and feedback`() = runTest {
+        fake.transcriptJson = approval
+        tools.answer.invoke(argsJ("""{"thread":"contact form","decision":"decline","feedback":"dry run first"}""")) as ToolResult.Ok
+        assertThat(fake.log.single()).contains(""""type":"runtime-request.respond"""")
+        assertThat(fake.log.single()).contains(""""threadId":"t3","requestId":"r1","decision":"decline","feedback":"dry run first"""")
+    }
+
+    @Test fun `answer questions in order, options by label, multi-select as a list`() = runTest {
+        fake.transcriptJson = questions
+        val e = tools.answer.invoke(argsJ("""{"thread":"contact form","answers":["staging"]}""")) as ToolResult.Error
+        assertThat(e.message).contains("2 question")
+        tools.answer.invoke(argsJ("""{"thread":"contact form","answers":["staging","Lint | tests"]}""")) as ToolResult.Ok
+        assertThat(fake.log.single()).contains(""""answers":{"q1":"stg","q2":["Lint","Tests"]}""")
+    }
+
+    @Test fun `answer refuses a thread that isn't waiting`() = runTest {
+        val e = tools.answer.invoke(argsJ("""{"thread":"login bug","decision":"accept"}""")) as ToolResult.Error
+        assertThat(e.message).contains("isn't waiting")
+        assertThat(fake.log).isEmpty()
+    }
+
+    @Test fun `stop, archive and delete dispatch their commands`() = runTest {
+        tools.stopThread.invoke(args("thread" to "earcons"))
+        tools.archiveThread.invoke(args("thread" to "t1"))
+        tools.deleteThread.invoke(args("thread" to "broken deploy"))
+        assertThat(fake.log.map { Json.parseToJsonElement(it.removePrefix("dispatch:")).jsonObject.let { o -> o["type"]!!.jsonPrimitive.content + ":" + o["threadId"]!!.jsonPrimitive.content } })
+            .containsExactly("thread.stop:t2", "thread.archive:t1", "thread.delete:t4").inOrder()
+    }
+
+    @Test fun `start thread with a chosen model, effort, mode, plan and worktree`() = runTest {
+        fake.configJson = config
+        tools.startThread.invoke(argsJ("""{"project":"purple","message":"Refactor audio","model":"opus 5.5","effort":"high",
+            "runtime_mode":"auto","plan_first":true,"worktree":true,"base_branch":"main","branch":"refactor/audio"}""")) as ToolResult.Ok
+        val d = fake.launched!!
+        assertThat(d.modelSelection.toString()).isEqualTo("""{"instanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"effort","value":"high"}]}""")
+        assertThat(d.runtimeMode).isEqualTo("auto")
+        assertThat(d.interactionMode).isEqualTo("plan")
+        assertThat(d.workspace.toString()).isEqualTo("""{"type":"worktree","baseRef":"main","branch":"refactor/audio"}""")
+    }
+
+    @Test fun `unknown model lists the real ones`() = runTest {
+        fake.configJson = config
+        val e = tools.startThread.invoke(argsJ("""{"project":"purple","message":"x","model":"gpt"}""")) as ToolResult.Error
+        assertThat(e.message).contains("Claude Opus 5.5")
+        assertThat(fake.log).isEmpty()
+    }
+
+    @Test fun `configure effort alone keeps the thread's model`() = runTest {
+        fake.configJson = config
+        tools.configureThread.invoke(argsJ("""{"thread":"earcons","effort":"low","runtime_mode":"full-access"}""")) as ToolResult.Ok
+        assertThat(fake.log).hasSize(2)
+        assertThat(fake.log[0]).contains(""""type":"thread.model-selection.set"""")
+        assertThat(fake.log[0]).contains(""""model":"claude-opus-5-5","options":[{"id":"effort","value":"low"}]""")
+        assertThat(fake.log[1]).contains(""""runtimeMode":"full-access"""")
+    }
+
+    @Test fun `list models with effort levels`() = runTest {
+        fake.configJson = config
+        val r = tools.listModels.invoke(JsonObject(emptyMap())) as ToolResult.Ok
+        val first = r.value["models"]!!.jsonArray[0].jsonObject
+        assertThat(first["name"]!!.jsonPrimitive.content).isEqualTo("Claude Opus 5.5")
+        assertThat(first["effort_levels"]!!.jsonPrimitive.content).isEqualTo("Low, High")
     }
 }
