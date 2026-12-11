@@ -1,6 +1,7 @@
 package io.github.first_uninteresting_username.purple.session
 
 import io.github.first_uninteresting_username.purple.core.audio.AssistantAudio
+import kotlinx.serialization.json.put
 import io.github.first_uninteresting_username.purple.core.data.cost.CapCrossing
 import io.github.first_uninteresting_username.purple.core.data.cost.CostTracker
 import io.github.first_uninteresting_username.purple.core.data.cost.GeminiUsageSample
@@ -624,6 +625,9 @@ class SessionController(
                     else -> ToolCallStatus.ERROR
                 }
                 result = response.response.toString().take(20_000)
+                // look_at_screen's screenshot: Live takes images as video frames, sent just before
+                // the response so the model has it when it reads the result.
+                response.image?.let { sendImage(it) }
                 session.sendToolResponses(listOf(response))
             } finally {
                 rec?.toolFinished(call.id, status, result)
@@ -634,6 +638,39 @@ class SessionController(
         }
         toolJobs[call.id] = job
         job.start()
+    }
+
+    /** The session's enabled tools for the sub-agent (delegate_task), minus [exclude]. */
+    fun helperTools(exclude: Set<String>): List<io.github.first_uninteresting_username.purple.core.tools.ToolSpec> =
+        dispatcher?.registry?.available(locked = false)?.map { it.spec }?.filter { it.name !in exclude }.orEmpty()
+
+    /**
+     * One sub-agent tool call, run like a Live call (lock state, confirmations, presence, history),
+     * but its result goes back to the sub-agent, not to Live.
+     */
+    suspend fun runForHelper(call: ToolCall): io.github.first_uninteresting_username.purple.core.tools.ToolResponse {
+        val d = dispatcher ?: return io.github.first_uninteresting_username.purple.core.tools.ToolResponse(
+            call.id, call.name, kotlinx.serialization.json.buildJsonObject { put("error", "The conversation has ended.") }, null,
+        )
+        val rec = recorder
+        val id = "helper-" + call.id
+        rec?.toolStarted(id, call.name, call.args.toString())
+        var status = ToolCallStatus.CANCELLED
+        var result: String? = null
+        try {
+            val response = d.dispatch(call)
+            val error = (response.response["error"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            status = when {
+                error == null -> ToolCallStatus.OK
+                error.contains("declined") -> ToolCallStatus.DECLINED
+                else -> ToolCallStatus.ERROR
+            }
+            result = response.response.toString().take(20_000)
+            return response
+        } finally {
+            rec?.toolFinished(id, status, result)
+            debug?.add("helper", "${call.name} → $status")
+        }
     }
 
     private fun recordUsage(model: String, u: LiveUsage) {

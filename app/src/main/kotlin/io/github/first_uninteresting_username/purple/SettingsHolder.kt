@@ -152,6 +152,10 @@ class SettingsHolder(
 
     private val local = MutableStateFlow(SettingsUiState())
 
+    init {
+        scope.launch { keys.isSet(ApiKeyKind.AGENT).collect { set -> local.update { it.copy(agent = it.agent.copy(keySet = set)) } } }
+    }
+
     private val mcpUi = combine(
         mcp?.servers ?: kotlinx.coroutines.flow.flowOf(emptyList()), mcpTools, mcpStatus,
     ) { servers, tools, status ->
@@ -171,13 +175,16 @@ class SettingsHolder(
         l.copy(
             geminiKeySet = gemini, exaKeySet = exa, model = s.liveModel, voice = s.voice, retention = s.retention.name, memories = mem,
             prefs = io.github.first_uninteresting_username.purple.feature.settings.GeneralPrefs(
-                language = s.language.orEmpty(), thinkingDefault = s.thinkingDefault.name, silenceTimeoutSec = s.silenceTimeoutSec,
+                language = s.language, thinkingDefault = s.thinkingDefault.name, silenceTimeoutSec = s.silenceTimeoutSec,
                 confirmations = s.confirmations, everythingNeedsUnlock = s.lockScreenScope == io.github.first_uninteresting_username.purple.core.data.settings.LockScreenScope.EVERYTHING_REQUIRES_UNLOCK,
                 locationOnLockScreen = s.locationOnLockScreen, screenShareWithPrompt = s.screenShareWithPrompt,
                 earcons = s.earcons, customInstructions = s.customInstructions, monthlyCapUsd = s.monthlyCapUsd, monthTotal = l.prefs.monthTotal,
             ),
             tools = toolNames.map { it to (it !in s.disabledTools) },
             systemPrompt = s.systemPrompt,
+            agent = io.github.first_uninteresting_username.purple.feature.settings.AgentUi(
+                api = s.agentApi, baseUrl = s.agentBaseUrl, model = s.agentModel, keySet = l.agent.keySet,
+            ),
         )
     }.combine(monthLabel) { st, m -> st.copy(prefs = st.prefs.copy(monthTotal = m)) }
         .stateIn(scope, SharingStarted.Eagerly, SettingsUiState())
@@ -208,7 +215,7 @@ class SettingsHolder(
             scope.launch {
                 settings.update {
                     it.copy(
-                        language = p.language.ifBlank { null },
+                        language = p.language.trim(),
                         thinkingDefault = io.github.first_uninteresting_username.purple.core.data.settings.ThinkingDefault.valueOf(p.thinkingDefault),
                         silenceTimeoutSec = p.silenceTimeoutSec,
                         confirmations = p.confirmations,
@@ -228,6 +235,9 @@ class SettingsHolder(
         onMcpToolAllowed = { id, tool, on -> scope.launch { mcp?.setToolAllowed(id, tool, on, mcpTools.value[id].orEmpty()) } },
         onExport = { pass -> pickExportFile(pass) },
         onImport = { pass -> pickImportFile(pass) },
+        onAgent = { api, url, model -> scope.launch { settings.update { it.copy(agentApi = api, agentBaseUrl = url, agentModel = model) } } },
+        onSaveAgentKey = { key -> scope.launch { keys.set(ApiKeyKind.AGENT, key) } },
+        onClearAgentKey = { scope.launch { keys.clear(ApiKeyKind.AGENT) } },
         onUnpairT3 = { scope.launch { keys.clear(ApiKeyKind.T3_CREDENTIAL); local.update { it.copy(t3 = T3Pairing.NotPaired) } } },
     )
 

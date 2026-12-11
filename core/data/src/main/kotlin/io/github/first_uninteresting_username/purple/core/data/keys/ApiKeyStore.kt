@@ -14,8 +14,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
-/** Secrets in the encrypted store. T3_CREDENTIAL = the paired T3 Code server (origin + bearer, JSON). */
-enum class ApiKeyKind(val prefName: String) { GEMINI("gemini_key"), EXA("exa_key"), T3_CREDENTIAL("t3_credential") }
+/** Secrets in the encrypted store. T3_CREDENTIAL = the paired T3 Code server (origin + bearer, JSON); AGENT = the sub-agent endpoint's key. */
+enum class ApiKeyKind(val prefName: String) { GEMINI("gemini_key"), EXA("exa_key"), T3_CREDENTIAL("t3_credential"), AGENT("agent_key") }
 
 /** Encrypts small secrets; the key material never leaves the provider. */
 interface SecretCipher {

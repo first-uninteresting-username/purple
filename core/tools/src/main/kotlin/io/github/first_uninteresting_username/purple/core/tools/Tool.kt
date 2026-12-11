@@ -38,7 +38,8 @@ enum class ToolPresentation { General, Search, Acting }
 enum class ResultScheduling(val wire: String) { Silent("SILENT"), WhenIdle("WHEN_IDLE"), Interrupt("INTERRUPT") }
 
 sealed interface ToolResult {
-    data class Ok(val value: JsonObject) : ToolResult
+    /** [image]: a JPEG for the model with this result (look_at_screen); the caller delivers it. */
+    data class Ok(val value: JsonObject, val image: ByteArray? = null) : ToolResult
     /** Told to the model (and through it, the user); never thrown. */
     data class Error(val message: String) : ToolResult
 }
@@ -46,7 +47,14 @@ sealed interface ToolResult {
 data class ToolCall(val id: String, val name: String, val args: JsonObject)
 
 /** What goes back to the Live session as a FunctionResponse. */
-data class ToolResponse(val id: String, val name: String, val response: JsonObject, val scheduling: ResultScheduling?)
+data class ToolResponse(
+    val id: String,
+    val name: String,
+    val response: JsonObject,
+    val scheduling: ResultScheduling?,
+    /** A JPEG that goes with the result (Live gets it as a video frame just before the response). */
+    val image: ByteArray? = null,
+)
 
 /** What the current model + thinking level allow for tool declarations and responses. */
 data class ModelToolCaps(val nonBlockingSupported: Boolean, val blockingAllowed: Boolean, val schedulingSupported: Boolean) {

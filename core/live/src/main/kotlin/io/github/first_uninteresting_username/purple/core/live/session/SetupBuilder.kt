@@ -1,6 +1,7 @@
 package io.github.first_uninteresting_username.purple.core.live.session
 
 import io.github.first_uninteresting_username.purple.core.tools.ToolRegistry
+import io.github.first_uninteresting_username.purple.core.tools.agent.PhonePlaybook
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -28,6 +29,20 @@ data class SetupInput(
 )
 
 object SetupBuilder {
+    /** The sub-agent tool's name (core:tools `DelegateTools`). */
+    private const val DELEGATE_TASK = "delegate_task"
+
+    /**
+     * The language rule (user, 2026-12-11): Purple speaks the set language (English by default) even
+     * when the user speaks another; a blank setting follows the user's language.
+     */
+    fun languageRule(code: String?): String {
+        val tag = code?.trim().orEmpty()
+        if (tag.isEmpty()) return "Reply in the language the user speaks."
+        val name = Locale.forLanguageTag(tag).getDisplayLanguage(Locale.ENGLISH).ifBlank { tag }
+        return "Always speak and reply in $name, even when the user speaks or writes another language, unless they ask you to translate something."
+    }
+
     /** The display tool's name (core:tools `DisplayTools`). */
     private const val SHOW_FORMATTED = "show_formatted"
 
@@ -48,7 +63,6 @@ Reply as in a chat, in plain sentences without markdown, keeping to the reply le
 
     const val PERSONA = """You are Purple, a voice assistant on the user's Android phone.
 Never use markdown, lists or URLs in speech; name sources in words ("according to the BBC").
-Reply in the language the user speaks; default to English.
 Use your tools for current facts, actions on the phone and the user's personal data instead of guessing.
 If a tool says the phone is locked or a contact isn't visible to Purple, tell the user that plainly."""
 
@@ -60,7 +74,10 @@ If a tool says the phone is locked or a contact isn't visible to Purple, tell th
             systemInstruction = systemInstruction(input),
             tools = tools(input.registry, thinking, profile),
             voice = input.voice,
-            languageCode = input.languageCode,
+            // Native-audio Live models choose the language themselves and don't support an explicit
+            // language code (Live API docs, "Change voice and language"): the language is locked
+            // through the system instruction ([languageRule]) instead.
+            languageCode = null,
             thinkingLevel = thinking,
             resumptionHandle = input.resumptionHandle,
             proactiveVideo = input.proactiveVideo && profile.proactiveVideo,
@@ -93,6 +110,8 @@ If a tool says the phone is locked or a contact isn't visible to Purple, tell th
      * out of an edited prompt drops that part.
      */
     enum class Slot(val token: String, val label: String) {
+        LANGUAGE("{language}", "the language rule (Settings → Advanced → Language; English by default)"),
+        PHONE_CONTROL("{phone_control}", "how to use phone control well, while its tools are on"),
         REPLY_LENGTH("{reply_length}", "how long replies may be at the current thinking level"),
         NOW("{now}", "date, time, time zone and device locale"),
         LOCK_STATE("{lock_state}", "the note that the phone is locked, while it is (or that it was unlocked again)"),
@@ -102,7 +121,10 @@ If a tool says the phone is locked or a contact isn't visible to Purple, tell th
 
     /** The built-in main prompt. The custom instructions are added after it, not part of it. */
     val DEFAULT_PROMPT: String = PERSONA.trimIndent() + """
+{language}
 {reply_length}
+
+{phone_control}
 
 {now}
 {lock_state}
@@ -115,6 +137,11 @@ If a tool says the phone is locked or a contact isn't visible to Purple, tell th
         val profile = CapabilityProfile.forModel(input.model)
         val level = input.thinking?.takeIf { profile.supportsThinking(it) }
         val values = mapOf(
+            Slot.LANGUAGE to languageRule(input.languageCode),
+            Slot.PHONE_CONTROL to if (!input.registry.isEnabled(PhonePlaybook.READ_SCREEN)) "" else buildString {
+                append(PhonePlaybook.TEXT)
+                if (input.registry.isEnabled(DELEGATE_TASK)) append('\n').append(PhonePlaybook.DELEGATE)
+            },
             Slot.REPLY_LENGTH to replyLength(level),
             Slot.NOW to "Now: " + input.now.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)) +
                 " (" + input.now.zone.id + "). Device locale: " + input.locale.toLanguageTag() + ".",

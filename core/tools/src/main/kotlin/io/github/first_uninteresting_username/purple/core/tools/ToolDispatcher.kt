@@ -111,6 +111,6 @@ class ToolDispatcher(
             is ToolResult.Ok -> result.value
             is ToolResult.Error -> JsonObject(mapOf("error" to JsonPrimitive(result.message)))
         }
-        return ToolResponse(call.id, call.name, body, scheduling)
+        return ToolResponse(call.id, call.name, body, scheduling, image = (result as? ToolResult.Ok)?.image)
     }
 }

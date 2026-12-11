@@ -79,11 +79,23 @@ data class SettingsUiState(
     val tools: List<Pair<String, Boolean>> = emptyList(),
     /** Edited main system prompt; null = the built-in one. */
     val systemPrompt: String? = null,
+    val agent: AgentUi = AgentUi(),
+)
+
+/** The sub-agent endpoint (PLAN.md "Sub-agent"); [api] null = off. */
+data class AgentUi(val api: String? = null, val baseUrl: String = "", val model: String = "", val keySet: Boolean = false)
+
+/** API styles for the sub-agent: wire id, label, default base URL (mirrors core:tools `AgentApi`). */
+val AGENT_APIS = listOf(
+    Triple("openai_chat", "OpenAI Chat Completions", "https://api.openai.com/v1"),
+    Triple("openai_responses", "OpenAI Responses", "https://api.openai.com/v1"),
+    Triple("anthropic", "Anthropic Messages", "https://api.anthropic.com/v1"),
 )
 
 /** The plain preferences of PLAN.md "Settings". */
 data class GeneralPrefs(
-    val language: String = "",
+    /** Edited under Advanced only; "" = the user's language. */
+    val language: String = "en-US",
     /** MINIMAL, LOW or MEDIUM. */
     val thinkingDefault: String = "MINIMAL",
     /** null = never end on silence. */
@@ -161,6 +173,10 @@ data class SettingsActions(
     val onToolEnabled: (String, Boolean) -> Unit = { _, _ -> },
     /** Save an edited main prompt; null = back to the built-in one. */
     val onSystemPrompt: (String?) -> Unit = {},
+    /** Sub-agent endpoint: api null = off. */
+    val onAgent: (api: String?, baseUrl: String, model: String) -> Unit = { _, _, _ -> },
+    val onSaveAgentKey: (String) -> Unit = {},
+    val onClearAgentKey: () -> Unit = {},
     val onOpenDebug: () -> Unit = {},
     val onBack: () -> Unit = {},
 )
@@ -208,12 +224,14 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
         HorizontalDivider()
         McpSection(state.mcpServers, actions)
         HorizontalDivider()
+        SubAgentSection(state.agent, actions)
+        HorizontalDivider()
         PhoneControlSection(state.phoneControlOn, actions.onOpenAccessibilitySettings, actions.onOpenAppInfo)
         NotificationAccessSection(state.notificationAccessOn, actions.onOpenNotificationAccess, actions.onOpenAppInfo)
         HorizontalDivider()
         BackupSection(state.backupStatus, actions.onExport, actions.onImport)
         HorizontalDivider()
-        AdvancedSection(state.systemPrompt, actions.onSystemPrompt)
+        AdvancedSection(state.systemPrompt, actions.onSystemPrompt, state.prefs.language) { lang -> actions.onPrefs(state.prefs.copy(language = lang)) }
         TextButton(onClick = actions.onOpenDebug) { Text("Debug panel") }
     }
 }
@@ -223,16 +241,28 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
  * Custom instructions (Conversation) stay separate and are added after it.
  */
 @Composable
-private fun AdvancedSection(saved: String?, onSave: (String?) -> Unit) {
+private fun AdvancedSection(saved: String?, onSave: (String?) -> Unit, language: String, onLanguage: (String) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     val current = saved ?: SetupBuilder.DEFAULT_PROMPT
     var text by rememberSaveable(current) { mutableStateOf(current) }
+    var lang by rememberSaveable(language) { mutableStateOf(language) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Advanced", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             TextButton(onClick = { open = !open }) { Text(if (open) "Hide" else "Show") }
         }
         if (!open) return@Column
+        Text("Language", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            "Purple always speaks this language (a code like en-US or pl-PL), even when you speak another. " +
+                "Empty: it answers in the language you speak.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(lang, { lang = it.trim() }, label = { Text("Language") }, singleLine = true, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onLanguage(lang) }, enabled = lang != language) { Text("Save") }
+        }
+        TextButton(onClick = { lang = "en-US"; onLanguage("en-US") }, enabled = language != "en-US") { Text("Back to English") }
         Text("System prompt" + if (saved != null) " (edited)" else "", style = MaterialTheme.typography.bodyMedium)
         Text(
             "Purple fills in these placeholders when a session starts; leave one out to drop that part. " +
@@ -251,6 +281,48 @@ private fun AdvancedSection(saved: String?, onSave: (String?) -> Unit) {
     }
 }
 
+/**
+ * Sub-agent (PLAN.md "Sub-agent"): an optional text model Purple hands long tasks to
+ * (`delegate_task`). Any OpenAI Chat Completions, OpenAI Responses or Anthropic Messages endpoint.
+ */
+@Composable
+private fun SubAgentSection(a: AgentUi, actions: SettingsActions) {
+    var api by remember(a.api) { mutableStateOf(a.api) }
+    var url by remember(a.baseUrl) { mutableStateOf(a.baseUrl) }
+    var model by remember(a.model) { mutableStateOf(a.model) }
+    var key by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Sub-agent", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Optional. A text model Purple hands tasks with many steps to (long phone control, work across apps). It uses " +
+                "Purple's tools, with the same confirmations; Purple keeps talking while it works.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        ChoiceRow("Off", selected = api == null) { api = null }
+        AGENT_APIS.forEach { (id, label, _) -> ChoiceRow(label, selected = api == id) { api = id } }
+        if (api != null) {
+            val default = AGENT_APIS.first { it.first == api }.third
+            OutlinedTextField(url, { url = it.trim() }, label = { Text("Base URL (empty = $default)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(model, { model = it.trim() }, label = { Text("Model") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
+        TextButton(
+            onClick = { actions.onAgent(api, url, model) },
+            enabled = (api != a.api || url != a.baseUrl || model != a.model) && (api == null || model.isNotBlank()),
+        ) { Text("Save") }
+        if (api != null || a.api != null) {
+            Text(if (a.keySet) "API key saved" else "No API key (fine for local servers)", style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    key, { key = it }, label = { Text("API key") }, singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { actions.onSaveAgentKey(key); key = "" }, enabled = key.isNotBlank()) { Text("Save") }
+            }
+            if (a.keySet) TextButton(onClick = actions.onClearAgentKey) { Text("Remove key") }
+        }
+    }
+}
+
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -261,15 +333,10 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 
 @Composable
 private fun GeneralSection(p: GeneralPrefs, onPrefs: (GeneralPrefs) -> Unit) {
-    var language by remember(p.language) { mutableStateOf(p.language) }
     var instructions by remember(p.customInstructions) { mutableStateOf(p.customInstructions) }
     var cap by remember(p.monthlyCapUsd) { mutableStateOf(p.monthlyCapUsd?.toString().orEmpty()) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Conversation", style = MaterialTheme.typography.titleMedium)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(language, { language = it.trim() }, label = { Text("Language hint (e.g. pl-PL; empty = English)") }, singleLine = true, modifier = Modifier.weight(1f))
-            TextButton(onClick = { onPrefs(p.copy(language = language)) }, enabled = language != p.language) { Text("Save") }
-        }
         Text("Thinking by default", style = MaterialTheme.typography.bodyMedium)
         listOf("MINIMAL" to "Fast (minimal)", "LOW" to "Low", "MEDIUM" to "Medium", "HIGH" to "High").forEach { (id, label) ->
             ChoiceRow(label, selected = p.thinkingDefault == id) { onPrefs(p.copy(thinkingDefault = id)) }

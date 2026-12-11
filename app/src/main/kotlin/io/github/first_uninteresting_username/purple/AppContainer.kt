@@ -105,7 +105,7 @@ class AppContainer(private val context: Context) {
 
     /** Built-in tool names for the per-tool toggles in settings. */
     val builtInToolNames: List<String> by lazy {
-        (sessionTools.all + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + locationTools.all + weatherTools.all + codeTools.all + displayTools.all).map { it.spec.name } +
+        (sessionTools.all + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + locationTools.all + weatherTools.all + codeTools.all + displayTools.all + delegateTools.all).map { it.spec.name } +
             listOf("quick_search", "search", "read_url", "research", "t3_list_threads", "t3_read_thread", "t3_send_message", "t3_answer", "t3_start_thread",
                 "t3_configure_thread", "t3_stop_thread", "t3_archive_thread", "t3_delete_thread", "t3_list_models")
     }
@@ -168,7 +168,8 @@ class AppContainer(private val context: Context) {
         val location = if (s.locationOnLockScreen) locationTools.all else locationTools.all.map { it.requiringUnlock() }
         val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty() + memoryTools.all +
             screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + location + weatherTools.all + displayTools.all + mcpTools +
-            (if (codeSupported == true) codeTools.all else emptyList())
+            (if (codeSupported == true) codeTools.all else emptyList()) +
+            (if (s.agentApi != null && s.agentModel.isNotBlank()) delegateTools.all else emptyList())
         val scoped = if (s.lockScreenScope == LockScreenScope.EVERYTHING_REQUIRES_UNLOCK) tools.map { it.requiringUnlock() } else tools
         // Closing Purple always works, locked or not.
         return ToolRegistry(sessionTools.all + scoped).withEnabled(s.disabledTools.associateWith { false })
@@ -189,7 +190,29 @@ class AppContainer(private val context: Context) {
     private val agentTools by lazy {
         PurpleAccessibilityService.Bridge.onActing = { node -> host.controller.setActingTarget(node?.let { it.centerX to it.centerY }) }
         PurpleAccessibilityService.Bridge.onBeforeActing = { host.collapseForActing() }
-        AgentTools(PurpleAccessibilityService.Bridge, agentStop, sendImage = { host.controller.sendImage(it) })
+        AgentTools(PurpleAccessibilityService.Bridge, agentStop)
+    }
+
+    /** delegate_task: a text model (Settings → Sub-agent) runs long tasks with the session's tools. */
+    private val delegateTools by lazy {
+        io.github.first_uninteresting_username.purple.core.tools.delegate.DelegateTools(
+            object : io.github.first_uninteresting_username.purple.core.tools.delegate.DelegateHost {
+                override suspend fun endpoint(): io.github.first_uninteresting_username.purple.core.tools.delegate.AgentEndpoint? {
+                    val s = settings.current()
+                    val api = io.github.first_uninteresting_username.purple.core.tools.delegate.AgentApi.of(s.agentApi) ?: return null
+                    if (s.agentModel.isBlank()) return null
+                    return io.github.first_uninteresting_username.purple.core.tools.delegate.AgentEndpoint(
+                        api, s.agentBaseUrl, s.agentModel, keys.get(ApiKeyKind.AGENT).orEmpty(),
+                    )
+                }
+                override fun tools() = host.controller.helperTools(io.github.first_uninteresting_username.purple.core.tools.delegate.DelegateTools.NOT_FOR_HELPER)
+                override suspend fun run(call: io.github.first_uninteresting_username.purple.core.tools.ToolCall) = host.controller.runForHelper(call)
+                override fun stopped() = agentStop.stopped
+                override fun context() = "Now: " + ZonedDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)) +
+                    " (" + ZonedDateTime.now().zone.id + "). Device locale: " + Locale.getDefault().toLanguageTag() + "."
+            },
+            http,
+        )
     }
 
     /** end_conversation / share_screen: the model closes Purple or shares the screen itself. */
@@ -246,6 +269,7 @@ class AppContainer(private val context: Context) {
         monthlyCap = s.monthlyCapUsd
         if (geminiKey.isNullOrBlank()) throw SessionSetupException(ErrorReason.InvalidKey, SessionMessages.NO_GEMINI_KEY)
         agentStop.reset()
+        agentTools.reset()
         t3?.close()
         t3 = keys.get(ApiKeyKind.T3_CREDENTIAL)?.let(T3Credentials::decode)
             ?.takeUnless { it.expired(System.currentTimeMillis()) }
@@ -257,7 +281,7 @@ class AppContainer(private val context: Context) {
             input = SetupInput(
                 model = s.liveModel,
                 voice = s.voice,
-                languageCode = s.language,
+                languageCode = s.language.ifBlank { null },
                 thinking = when (s.thinkingDefault) {
                     ThinkingDefault.MINIMAL -> null
                     ThinkingDefault.LOW -> ThinkingLevel.LOW

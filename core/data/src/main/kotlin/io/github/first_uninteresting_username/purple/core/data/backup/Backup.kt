@@ -182,7 +182,7 @@ object BackupCodec {
         put("liveModel", s.liveModel)
         s.voice?.let { put("voice", it) }
         put("favouriteVoices", JsonArray(s.favouriteVoices.map(::JsonPrimitive)))
-        s.language?.let { put("language", it) }
+        put("language", s.language)
         put("thinkingDefault", s.thinkingDefault.name)
         put("silenceTimeoutSec", s.silenceTimeoutSec?.let(::JsonPrimitive) ?: JsonNull)
         put("retention", s.retention.name)
@@ -196,6 +196,10 @@ object BackupCodec {
         put("disabledTools", JsonArray(s.disabledTools.map(::JsonPrimitive)))
         put("earcons", s.earcons)
         put("proactiveVideoDefault", s.proactiveVideoDefault)
+        // The sub-agent's endpoint, never its key.
+        s.agentApi?.let { put("agentApi", it) }
+        put("agentBaseUrl", s.agentBaseUrl)
+        put("agentModel", s.agentModel)
     }
 
     private fun settingsFrom(o: JsonObject): Settings {
@@ -204,7 +208,8 @@ object BackupCodec {
             liveModel = o.str("liveModel") ?: d.liveModel,
             voice = o.str("voice"),
             favouriteVoices = o.arr("favouriteVoices").mapNotNull { (it as? JsonPrimitive)?.content }.toSet(),
-            language = o.str("language"),
+            // "" (follow the user's language) must survive; a missing value (older exports) = the default.
+            language = (o["language"] as? JsonPrimitive)?.content ?: d.language,
             thinkingDefault = enumOr(o.str("thinkingDefault"), d.thinkingDefault),
             silenceTimeoutSec = if (o["silenceTimeoutSec"] is JsonNull) null else o.int("silenceTimeoutSec")?.takeIf { it in 5..60 } ?: d.silenceTimeoutSec,
             retention = enumOr(o.str("retention"), d.retention),
@@ -219,6 +224,9 @@ object BackupCodec {
             earcons = o.bool("earcons") ?: d.earcons,
             proactiveVideoDefault = o.bool("proactiveVideoDefault") ?: d.proactiveVideoDefault,
             onboardingDone = true,
+            agentApi = o.str("agentApi"),
+            agentBaseUrl = o.str("agentBaseUrl") ?: d.agentBaseUrl,
+            agentModel = o.str("agentModel") ?: d.agentModel,
         )
     }
 
