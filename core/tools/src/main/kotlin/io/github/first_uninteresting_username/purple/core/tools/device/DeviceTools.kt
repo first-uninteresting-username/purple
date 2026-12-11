@@ -94,13 +94,16 @@ class DeviceTools(private val device: DeviceActions) {
     }
 
     val openApp = tool(spec(
-        "open_app", "Open an installed app by name.",
+        "open_app", "Open an installed app by name (as the user says it; close names and misspellings are fine).",
         ToolSchema.obj(mapOf("name" to ToolSchema.string("The app's name.")), required = listOf("name")),
         lock = false,
     )) { a ->
         val name = a.str("name") ?: return@tool missing("name")
         val apps = device.launcherApps()
-        val app = matchApp(apps, name) ?: return@tool ToolResult.Error("No single installed app is called “$name”.")
+        val app = when (val m = AppMatcher.match(apps, name)) {
+            is AppMatcher.Match.Found -> m.app
+            else -> return@tool AppMatcher.error(name, m)
+        }
         if (!device.openApp(app.packageName)) return@tool ToolResult.Error("${app.label} couldn't be opened.")
         ok("opened", app.label)
     }
@@ -160,17 +163,9 @@ class DeviceTools(private val device: DeviceActions) {
             return if (h in 0..23 && min in 0..59) h to min else null
         }
 
-        /** Best app match: exact label, then label starting with the name, then containing it; only if unique. */
-        fun matchApp(apps: List<AppEntry>, name: String): AppEntry? {
-            val q = name.trim().lowercase()
-            if (q.isEmpty()) return null
-            for (pred in listOf<(String) -> Boolean>({ it == q }, { it.startsWith(q) }, { q in it })) {
-                val hits = apps.filter { pred(it.label.lowercase()) }.distinctBy { it.packageName }
-                if (hits.size == 1) return hits[0]
-                if (hits.size > 1) return null
-            }
-            return null
-        }
+        /** The one app [name] means ([AppMatcher]), or null when none or several fit. */
+        fun matchApp(apps: List<AppEntry>, name: String): AppEntry? =
+            (AppMatcher.match(apps, name) as? AppMatcher.Match.Found)?.app
 
         fun spokenDuration(seconds: Int): String {
             val h = seconds / 3600; val m = seconds % 3600 / 60; val s = seconds % 60

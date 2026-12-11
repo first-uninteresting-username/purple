@@ -118,7 +118,12 @@ class PhoneTools(
         lock = false,
     )) { a ->
         val text = a.str("text") ?: return@tool missing("text")
-        val pkg = a.str("app")?.let { name -> DeviceTools.matchApp(apps(), name)?.packageName ?: return@tool ToolResult.Error("No single installed app is called “$name”.") }
+        val pkg = a.str("app")?.let { name ->
+            when (val m = AppMatcher.match(apps(), name)) {
+                is AppMatcher.Match.Found -> m.app.packageName
+                else -> return@tool AppMatcher.error(name, m)
+            }
+        }
         if (!phone.share(text, pkg)) return@tool ToolResult.Error("That app can't receive shared text.")
         ToolResult.Ok(buildJsonObject { put("shared", true) })
     }
