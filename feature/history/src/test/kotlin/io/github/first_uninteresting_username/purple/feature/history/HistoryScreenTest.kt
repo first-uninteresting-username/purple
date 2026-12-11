@@ -20,7 +20,7 @@ class HistoryScreenTest {
     private val events = mutableListOf<String>()
     private val actions = HistoryActions(
         onQuery = { events += "q:$it" }, onSelect = { events += "select:$it" }, onCloseDetail = { events += "close" },
-        onDelete = { events += "delete:$it" }, onOpenSource = { events += "open:$it" },
+        onDelete = { events += "delete:$it" }, onOpenSource = { events += "open:$it" }, onContinue = { events += "continue:$it" },
     )
     private val items = listOf(HistoryItem(1, "Weather in Warsaw", "Today 10:02"), HistoryItem(2, "Pasta recipe", "Yesterday"))
     private val detail = HistoryDetail(
@@ -46,7 +46,8 @@ class HistoryScreenTest {
         compose.onNodeWithText("Warsaw forecast").performClick()
         compose.onNodeWithText("Back").performClick()
         compose.onNodeWithText("Delete").performClick()
-        assertThat(events).containsExactly("open:https://weather.example/waw", "close", "delete:1").inOrder()
+        compose.onNodeWithText("Continue").performClick()
+        assertThat(events).containsExactly("open:https://weather.example/waw", "close", "delete:1", "continue:1").inOrder()
     }
 
     @Config(qualifiers = "w1000dp-h800dp")

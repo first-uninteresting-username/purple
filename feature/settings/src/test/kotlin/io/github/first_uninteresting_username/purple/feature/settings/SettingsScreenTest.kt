@@ -38,7 +38,7 @@ class SettingsScreenTest {
         onImport = { events += "import:$it" },
         onAddMcpServer = { n, u, a -> events += "mcp:$n:$u:$a" },
         onMcpToolAllowed = { id, t, on -> events += "allow:$id:$t:$on" },
-        onPrefs = { events += "prefs:${it.silenceTimeoutSec}:${it.confirmations}" },
+        onPrefs = { events += "prefs:${it.silenceTimeoutSec}:${it.confirmations}:${it.locationOnLockScreen}" },
         onToolEnabled = { n, on -> events += "tool:$n:$on" },
     )
 
@@ -159,7 +159,8 @@ class SettingsScreenTest {
         show(SettingsUiState(tools = listOf("set_timer" to true)))
         compose.onNodeWithText("Never").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Ask before sending, calling, deleting, paying").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Location on the lock screen").performScrollTo().performClick()
         compose.onNodeWithContentDescription("set_timer").performScrollTo().performClick()
-        assertThat(events).containsExactly("prefs:null:true", "prefs:10:false", "tool:set_timer:false").inOrder()
+        assertThat(events).containsExactly("prefs:null:true:false", "prefs:10:false:false", "prefs:10:true:true", "tool:set_timer:false").inOrder()
     }
 }

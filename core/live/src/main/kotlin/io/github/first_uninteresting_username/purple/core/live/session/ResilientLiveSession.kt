@@ -45,6 +45,8 @@ class ResilientLiveSession(
     private val retryDelays: List<Duration> = listOf(500.milliseconds, 1.seconds, 2.seconds, 4.seconds),
     private val goAwayMargin: Duration = 3.seconds,
     private val goAwayFallback: Duration = 50.seconds,
+    /** Earlier turns for the first connection (a continued conversation from history). */
+    private val initialSeed: List<HistoryTurn>? = null,
 ) {
     private val out = Channel<SessionSignal>(Channel.UNLIMITED)
     val signals: Flow<SessionSignal> = out.receiveAsFlow()
@@ -66,7 +68,8 @@ class ResilientLiveSession(
         data object Close : Outcome
         data object Switch : Outcome
         data class Dropped(val failure: LiveFailure?, val message: String) : Outcome
-        data class Reconfigure(val setup: LiveSetup, val seed: List<HistoryTurn>?) : Outcome
+        /** [instructionChanged]: a resumed session keeps its old instruction, so a context update follows setup. */
+        data class Reconfigure(val setup: LiveSetup, val seed: List<HistoryTurn>?, val instructionChanged: Boolean = false) : Outcome
     }
 
     fun start() {
@@ -85,13 +88,16 @@ class ResilientLiveSession(
         if (supported) queued { it.updateContext(systemInstruction, tools) } else control.trySend(Outcome.Reconfigure(setup, null))
     }
 
-    /** "Think harder": [tools] must match the new level's rules; [history] is read only if reseeding. */
-    fun changeThinking(level: ThinkingLevel?, tools: LiveTools, history: () -> List<HistoryTurn>): ThinkingSwitch {
+    /**
+     * "Think harder": [tools] must match the new level's rules; [systemInstruction] (reply length
+     * follows the level) replaces the current one; [history] is read only if reseeding.
+     */
+    fun changeThinking(level: ThinkingLevel?, tools: LiveTools, systemInstruction: String? = null, history: () -> List<HistoryTurn>): ThinkingSwitch {
         val plan = ThinkingSwitch.plan(setup.thinkingLevel, level)
-        val next = setup.copy(thinkingLevel = level, tools = tools)
+        val next = setup.copy(thinkingLevel = level, tools = tools, systemInstruction = systemInstruction ?: setup.systemInstruction)
         when (plan) {
             ThinkingSwitch.None -> setup = next
-            ThinkingSwitch.Resume -> control.trySend(Outcome.Reconfigure(next, null))
+            ThinkingSwitch.Resume -> control.trySend(Outcome.Reconfigure(next, null, instructionChanged = systemInstruction != null))
             ThinkingSwitch.Reseed -> control.trySend(Outcome.Reconfigure(next, history()))
         }
         return plan
@@ -134,7 +140,7 @@ class ResilientLiveSession(
     private suspend fun run() {
         var attempt = 0
         var reconnecting: ReconnectCause? = null
-        var seed: List<HistoryTurn>? = null
+        var seed: List<HistoryTurn>? = initialSeed?.takeIf { it.isNotEmpty() }
         while (true) {
             val s = try {
                 connector.connect(setup.copy(resumptionHandle = resumptionHandle))
@@ -161,6 +167,10 @@ class ResilientLiveSession(
                 is Outcome.Reconfigure -> {
                     setup = o.setup
                     if (o.seed != null) { resumptionHandle = null; seed = o.seed }
+                    else if (o.instructionChanged) {
+                        val instruction = o.setup.systemInstruction
+                        pendingMutex.withLock { pending.add(0) { it.updateContext(instruction, null) } }
+                    }
                     reconnecting = ReconnectCause.Reconfigure
                     out.send(SessionSignal.Reconnecting(ReconnectCause.Reconfigure))
                     attempt = 0

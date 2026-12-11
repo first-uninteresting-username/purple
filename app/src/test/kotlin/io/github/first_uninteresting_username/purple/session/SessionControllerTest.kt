@@ -9,6 +9,8 @@ import io.github.first_uninteresting_username.purple.core.live.session.LiveFailu
 import io.github.first_uninteresting_username.purple.core.live.session.LiveUsage
 import io.github.first_uninteresting_username.purple.core.live.session.SetupInput
 import io.github.first_uninteresting_username.purple.core.live.session.ThinkingLevel
+import io.github.first_uninteresting_username.purple.core.data.db.PriorConversation
+import io.github.first_uninteresting_username.purple.core.data.db.PriorTurn
 import io.github.first_uninteresting_username.purple.core.live.state.EarconKind
 import io.github.first_uninteresting_username.purple.core.live.state.Presence
 import io.github.first_uninteresting_username.purple.core.live.state.SessionEffect
@@ -58,12 +60,12 @@ class SessionControllerTest {
         input = SetupInput(
             model = "gemini-4-live", voice = null, languageCode = null, thinking = null, memories = emptyList(),
             now = ZonedDateTime.of(2026, 12, 10, 8, 0, 0, 0, ZoneOffset.UTC), locale = Locale.UK, customInstructions = "",
-            registry = registry, locked = locked, googleGrounding = false, proactiveVideo = false,
+            registry = registry, locked = locked, proactiveVideo = false,
         ),
         silenceTimeout = silence?.seconds,
     )
 
-    private fun TestScope.controller(silence: Int? = 10) = SessionController(
+    private fun TestScope.controller(silence: Int? = 10, history: FakeHistoryStore? = null) = SessionController(
         scope = backgroundScope,
         connector = connector,
         audio = audio,
@@ -72,6 +74,7 @@ class SessionControllerTest {
         lockState = { locked },
         unlocker = { false },
         effects = { effects += it },
+        history = history,
     )
 
     private fun TestScope.live(c: SessionController): FakeLiveSession {
@@ -328,7 +331,7 @@ class SessionControllerTest {
         s.emit(LiveEvent.InputTranscript("Explain tides"))
         s.emit(LiveEvent.TurnComplete(null))
         runCurrent()
-        c.thinkHarder(true)
+        c.thinkHarder()
         runCurrent()
         assertThat(c.ui.value.thinkingHarder).isTrue()
         assertThat(c.ui.value.thinkingLabel).isEqualTo("Think: low")
@@ -338,6 +341,65 @@ class SessionControllerTest {
         next.emit(LiveEvent.SetupComplete)
         runCurrent()
         assertThat(next.seeded.single().single().text).isEqualTo("Explain tides")
+        assertThat(next.setup.systemInstruction).contains("a short paragraph")
+    }
+
+    @Test fun `the menu picks a level directly, a tap goes back to the default`() = runTest {
+        val c = controller()
+        val s = live(c)
+        assertThat(c.ui.value.thinkingChoices.map { it.label }).containsExactly("Low", "Medium", "High").inOrder()
+        assertThat(s.setup.systemInstruction).contains("one to three sentences")
+        c.setThinking(ThinkingLevel.HIGH)
+        runCurrent()
+        val high = connector.last
+        assertThat(high.setup.thinkingLevel).isEqualTo(ThinkingLevel.HIGH)
+        assertThat(high.setup.systemInstruction).contains("as long as the answer needs")
+        assertThat(c.ui.value.thinkingLabel).isEqualTo("Think: high")
+        assertThat(c.ui.value.thinkingHarder).isTrue()
+        assertThat(c.ui.value.thinkingChoices.single { it.selected }.level).isEqualTo(ThinkingLevel.HIGH)
+        high.emit(LiveEvent.SetupComplete)
+        runCurrent()
+        c.thinkHarder()
+        runCurrent()
+        assertThat(connector.last.setup.thinkingLevel).isNull()
+        assertThat(connector.last.setup.systemInstruction).contains("one to three sentences")
+        assertThat(c.ui.value.thinkingLabel).isEqualTo("Fast")
+        assertThat(c.ui.value.thinkingHarder).isFalse()
+        assertThat(c.ui.value.thinkingChoices.none { it.selected }).isTrue()
+    }
+
+    private val trip = PriorConversation(
+        turns = listOf(PriorTurn(fromUser = true, text = "Plan a trip to Kraków"), PriorTurn(fromUser = false, text = "Sure, which weekend?")),
+        sourceUrls = setOf("https://old.example"),
+    )
+
+    @Test fun `continue seeds the earlier transcript and appends to the same conversation`() = runTest {
+        val store = FakeHistoryStore(mapOf(5L to trip))
+        val c = controller(history = store)
+        c.start(continueConversation = 5)
+        runCurrent()
+        val s = connector.last
+        s.emit(LiveEvent.SetupComplete)
+        runCurrent()
+        assertThat(s.seeded.single().map { it.text }).containsExactly("Plan a trip to Kraków", "Sure, which weekend?").inOrder()
+        assertThat(c.ui.value.captions.map { it.text }).containsExactly("Plan a trip to Kraków", "Sure, which weekend?").inOrder()
+        s.emit(LiveEvent.InputTranscript("The next one"))
+        s.emit(LiveEvent.TurnComplete(null))
+        runCurrent()
+        c.end()
+        runCurrent()
+        assertThat(store.log).containsExactly("turn:5:USER:The next one", "end:5").inOrder()
+    }
+
+    @Test fun `continuing on the lock screen needs an unlock`() = runTest {
+        locked = true
+        val store = FakeHistoryStore(mapOf(5L to trip))
+        val c = controller(history = store)
+        c.start(continueConversation = 5)
+        runCurrent()
+        assertThat(c.ui.value.presence).isEqualTo(Presence.Error)
+        assertThat(c.ui.value.error).contains("Unlock")
+        assertThat(connector.sessions).isEmpty()
     }
 
     @Test fun `end_conversation closes once the goodbye is spoken`() = runTest {
@@ -400,6 +462,32 @@ class SessionControllerTest {
         assertThat(audio.running).isTrue()
         assertThat(audio.mic.subscriptionCount.value).isEqualTo(1)
         assertThat(s.contextUpdates.last().first).doesNotContain("typing to you")
+    }
+
+    @Test fun `switching to text mode keeps the thinking level's reply length`() = runTest {
+        val c = controller(silence = null)
+        live(c)
+        c.setThinking(ThinkingLevel.HIGH)
+        runCurrent()
+        val high = connector.last
+        high.emit(LiveEvent.SetupComplete)
+        runCurrent()
+        c.setTextMode(true)
+        runCurrent()
+        val instruction = high.contextUpdates.last().first
+        assertThat(instruction).contains("typing to you")
+        assertThat(instruction).contains("as long as the answer needs")
+    }
+
+    @Test fun `a thinking switch in text mode keeps text mode`() = runTest {
+        val c = controller(silence = null)
+        live(c)
+        c.setTextMode(true)
+        runCurrent()
+        c.setThinking(ThinkingLevel.MEDIUM)
+        runCurrent()
+        assertThat(connector.last.setup.systemInstruction).contains("typing to you")
+        assertThat(connector.last.setup.systemInstruction).contains("a few paragraphs")
     }
 
     @Test fun `blank typed text is not sent`() = runTest {

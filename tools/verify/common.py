@@ -109,9 +109,6 @@ def summarize(msgs) -> list[str]:
             for k in ("turnComplete", "generationComplete", "interrupted", "interactionStatus", "waitingForInput"):
                 if k in sc:
                     bits.append(f"{k}={sc[k]}")
-            if "groundingMetadata" in sc:
-                gm = sc["groundingMetadata"]
-                bits.append(f"groundingMetadata keys={sorted(gm.keys())} queries={gm.get('webSearchQueries')}")
             lines.append("serverContent " + " ".join(bits))
         else:
             lines.append(dump({k: v for k, v in m.items()}, 600))

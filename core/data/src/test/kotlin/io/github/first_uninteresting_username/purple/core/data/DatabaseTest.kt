@@ -21,6 +21,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -88,6 +89,16 @@ class DatabaseTest {
         assertThat(db.usage().totalBetween(0, Long.MAX_VALUE)).isWithin(1e-9).of(0.004)
         // search index follows deletions
         assertThat(db.conversations().search("old")).isEmpty()
+    }
+
+    @Test fun `a continued conversation counts from its last activity for retention and order`() = runTest {
+        val continued = conversation(100, Speaker.USER to "trip plans")
+        db.conversations().end(continued, now.toEpochMilli() - day)
+        val other = conversation(5, Speaker.USER to "timer")
+        val cleaner = RetentionCleaner(db.conversations(), Clock.fixed(now, ZoneOffset.UTC)) { }
+        assertThat(cleaner.clean(Retention.Days90)).isEqualTo(0)
+        assertThat(db.conversations().observeAll().first().map { it.id }).containsExactly(continued, other).inOrder()
+        assertThat(db.conversations().search("trip").single().id).isEqualTo(continued)
     }
 
     @Test fun `forever retention deletes nothing, delete all deletes everything`() = runTest {

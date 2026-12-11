@@ -14,13 +14,13 @@ import kotlinx.serialization.json.JsonObject
 import org.junit.Test
 
 class ResilientLiveSessionTest {
-    private val setup = LiveSetup(model = "gemini-4-live", systemInstruction = "sys", tools = LiveTools(emptyList(), false))
+    private val setup = LiveSetup(model = "gemini-4-live", systemInstruction = "sys", tools = LiveTools(emptyList()))
     private val connector = FakeConnector()
 
     private class Harness(val session: ResilientLiveSession, val signals: MutableList<SessionSignal>, val job: Job)
 
-    private fun TestScope.start(s: LiveSetup = setup): Harness {
-        val session = ResilientLiveSession(connector, s, CoroutineScope(coroutineContext + Job()), retryDelays = listOf(1.seconds, 2.seconds))
+    private fun TestScope.start(s: LiveSetup = setup, seed: List<HistoryTurn>? = null): Harness {
+        val session = ResilientLiveSession(connector, s, CoroutineScope(coroutineContext + Job()), retryDelays = listOf(1.seconds, 2.seconds), initialSeed = seed)
         val signals = mutableListOf<SessionSignal>()
         val job = backgroundScope.launch { session.signals.collect { signals += it } }
         session.start()
@@ -41,6 +41,18 @@ class ResilientLiveSessionTest {
             SessionSignal.Event(LiveEvent.ResumptionHandle("h1")),
         ).inOrder()
         assertThat(h.session.resumptionHandle).isEqualTo("h1")
+        h.session.close()
+    }
+
+    @Test fun `an initial seed goes to the first connection only (continued conversation)`() = runTest {
+        val h = start(seed = listOf(HistoryTurn(true, "Plan a trip to Kraków"), HistoryTurn(false, "Sure, when?")))
+        assertThat(connector.last.sent).containsExactly("seed:2")
+        connector.last.emit(LiveEvent.ResumptionHandle("h1"))
+        connector.last.emit(LiveEvent.GoAway(null))
+        connector.last.emit(LiveEvent.TurnComplete(null))
+        runCurrent()
+        assertThat(connector.sessions).hasSize(2)
+        assertThat(connector.last.sent).isEmpty()
         h.session.close()
     }
 
@@ -159,10 +171,13 @@ class ResilientLiveSessionTest {
         val h = start(setup.copy(thinkingLevel = ThinkingLevel.LOW))
         connector.last.emit(LiveEvent.ResumptionHandle("h1"))
         runCurrent()
-        val plan = h.session.changeThinking(ThinkingLevel.HIGH, setup.tools) { error("must not reseed") }
+        val plan = h.session.changeThinking(ThinkingLevel.HIGH, setup.tools, systemInstruction = "long answers") { error("must not reseed") }
         runCurrent()
         assertThat(plan).isEqualTo(ThinkingSwitch.Resume)
         assertThat(connector.last.setup.thinkingLevel).isEqualTo(ThinkingLevel.HIGH)
+        assertThat(connector.last.setup.systemInstruction).isEqualTo("long answers")
+        // The resumed session keeps its old instruction unless told: a context update follows setup.
+        assertThat(connector.last.sent).containsExactly("context:true:false")
         assertThat(connector.last.setup.resumptionHandle).isEqualTo("h1")
         assertThat(h.signals).contains(SessionSignal.Reconnecting(ReconnectCause.Reconfigure))
         assertThat(h.signals.last()).isEqualTo(SessionSignal.Reconnected)
@@ -173,20 +188,21 @@ class ResilientLiveSessionTest {
         val h = start()
         connector.last.emit(LiveEvent.ResumptionHandle("h1"))
         runCurrent()
-        val plan = h.session.changeThinking(ThinkingLevel.LOW, setup.tools) {
+        val plan = h.session.changeThinking(ThinkingLevel.LOW, setup.tools, systemInstruction = "short paragraph") {
             listOf(HistoryTurn(true, "remember HERON"), HistoryTurn(false, "ok"))
         }
         runCurrent()
         assertThat(plan).isEqualTo(ThinkingSwitch.Reseed)
         assertThat(connector.last.setup.resumptionHandle).isNull()
         assertThat(connector.last.setup.thinkingLevel).isEqualTo(ThinkingLevel.LOW)
-        assertThat(connector.last.sent.first()).isEqualTo("seed:2")
+        assertThat(connector.last.setup.systemInstruction).isEqualTo("short paragraph")
+        assertThat(connector.last.sent).containsExactly("seed:2")
         h.session.close()
     }
 
     @Test fun `context update is sent live, or becomes a reconnect when unsupported`() = runTest {
         val h = start()
-        h.session.updateContext(tools = LiveTools(emptyList(), false))
+        h.session.updateContext(tools = LiveTools(emptyList()))
         assertThat(connector.last.sent).containsExactly("context:false:true")
         h.session.updateContext(systemInstruction = "new", supported = false)
         runCurrent()

@@ -7,22 +7,6 @@ only ever sent as headers (`x-goog-api-key`, `x-api-key`); all printed text is r
 Model: `gemini-4-live` on `v1beta` (Gemini Developer API). Auth via the `x-goog-api-key` header works
 for the Live WebSocket (keeps the key out of URLs/logs), although the docs only show `?key=`.
 
-## (a) Google Search grounding + function tools in one Live session: NOT VERIFIED (quota)
-
-- Setup with `tools: [{functionDeclarations}]` → `setupComplete`.
-- Any setup containing `{"googleSearch": {}}` (alone, combined as two Tool entries, or in one Tool)
-  is closed immediately with `1011 You exceeded your current quota`. REST `generateContent` with
-  `googleSearch` on `gemini-flash-latest` returns `429` with the same message, while plain
-  `generateContent` and plain Live sessions work. So the key's project has no (or exhausted)
-  Search-grounding quota; this is an account issue, not a protocol answer.
-- Docs (Live API "Tools" page, gemini-4-live) show `"tools": [{"googleSearch": {}}, {"functionDeclarations": [...]}]`
-  under "Combining multiple tools" with no restriction.
-- **Implementation decision:** keep a capability flag `groundingWithFunctions` (default `true` for
-  gemini-4-live per docs). If a session with grounding + functions fails at setup, fall back to
-  PLAN.md's rule (grounding disables other tools for that session) and remember it per model.
-  Re-run `tools/verify/a_grounding_tools.py` once the quota is fixed (daily quotas reset at
-  midnight Pacific = 09:00 Warsaw).
-
 ## (b) Changing `thinking_level` mid-session: NOT POSSIBLE in-session; resumption only within the same mode
 
 - `contextUpdate` accepts `systemInstruction` and `tools` (verified: a new system instruction took
@@ -129,6 +113,6 @@ All failures arrive as a WebSocket close right after `setup` (the HTTP upgrade i
 |---|---|---|---|
 | invalid API key | 1007 | `API key not valid. Please pass a valid API key.` | invalid key |
 | unknown / non-Live model | 1008 | `models/… is not found for API version v1beta, or is not supported for bidiGenerateContent` | model unavailable |
-| quota (e.g. grounding) | 1011 | `You exceeded your current quota…` | rate limit / quota |
+| quota | 1011 | `You exceeded your current quota…` | rate limit / quota |
 | unknown setup field | 1007 | `Invalid JSON payload received. Unknown name …` | bug (unknown) |
 | resume across thinking modes | 1007 | `Cannot resume session with a different model or thinking_level mode…` | handled (reseed) |

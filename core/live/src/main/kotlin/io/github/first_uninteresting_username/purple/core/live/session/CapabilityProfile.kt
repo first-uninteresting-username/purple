@@ -12,9 +12,6 @@ data class CapabilityProfile(
     val responseScheduling: Boolean,
     val contextUpdate: Boolean,
     val proactiveVideo: Boolean,
-    val googleSearch: Boolean,
-    /** Google Search grounding and function tools in one session (unverified, docs/verify.md (a)). */
-    val groundingWithFunctions: Boolean,
     val voicesApi: Boolean,
 ) {
     fun supportsThinking(level: ThinkingLevel?) = level == null || level in thinkingLevels
@@ -33,14 +30,12 @@ data class CapabilityProfile(
             responseScheduling = true,
             contextUpdate = true,
             proactiveVideo = true,
-            googleSearch = true,
-            groundingWithFunctions = true,
             voicesApi = true,
         )
 
         val conservative = CapabilityProfile(
             thinkingLevels = emptySet(), nonBlockingTools = false, responseScheduling = false, contextUpdate = false,
-            proactiveVideo = false, googleSearch = true, groundingWithFunctions = false, voicesApi = false,
+            proactiveVideo = false, voicesApi = false,
         )
 
         private val known = mapOf("gemini-4-live" to Gemini4Live)
@@ -62,6 +57,21 @@ object ThinkingToggle {
         val from = default ?: ThinkingLevel.MINIMAL
         return order.firstOrNull { it.ordinal > from.ordinal && it in profile.thinkingLevels }
     }
+
+    /**
+     * The split button's main part: from the default, one level up; from any other level, back
+     * to the default. Returns the default unchanged when the model can't go higher.
+     */
+    fun tap(current: ThinkingLevel?, default: ThinkingLevel?, profile: CapabilityProfile): ThinkingLevel? =
+        if (raised(current, default)) default else harder(default, profile) ?: default
+
+    /** The split button's menu: the thinking levels the model supports, lowest first. */
+    fun menuLevels(profile: CapabilityProfile): List<ThinkingLevel> =
+        listOf(ThinkingLevel.LOW, ThinkingLevel.MEDIUM, ThinkingLevel.HIGH).filter { it in profile.thinkingLevels }
+
+    /** A level other than the configured default is in effect (the button shows filled). */
+    fun raised(current: ThinkingLevel?, default: ThinkingLevel?): Boolean =
+        (current ?: ThinkingLevel.MINIMAL) != (default ?: ThinkingLevel.MINIMAL)
 
     fun label(level: ThinkingLevel?): String = when (level) {
         null, ThinkingLevel.MINIMAL -> "Fast"

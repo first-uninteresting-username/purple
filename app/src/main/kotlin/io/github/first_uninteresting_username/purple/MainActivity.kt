@@ -84,7 +84,13 @@ class MainActivity : ComponentActivity() {
                     } else if (showHistory) {
                         val history = remember { HistoryHolder(lifecycleScope, container.database.conversations(), container.costTracker) }
                         val state by history.state.collectAsStateWithLifecycle()
-                        val actions = remember { history.actions(onBack = { showHistory = false }, onOpenSource = { openUrl(this, it) }) }
+                        val actions = remember {
+                            history.actions(
+                                onBack = { showHistory = false },
+                                onOpenSource = { openUrl(this, it) },
+                                onContinue = { id -> container.host.controller.start(continueConversation = id); talking = true },
+                            )
+                        }
                         BackHandler(enabled = state.selected == null) { showHistory = false }
                         HistoryScreen(state, actions, Modifier.safeDrawingPadding())
                     } else if (showSettings) {

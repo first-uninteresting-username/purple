@@ -24,12 +24,12 @@ class SetupAndProfilesTest {
     private val registry = ToolRegistry(listOf(tool("quick_search", lock = true, ToolBehavior.NonBlocking), tool("find_contact", lock = false)))
 
     private fun input(
-        model: String = "gemini-4-live", thinking: ThinkingLevel? = null, locked: Boolean = false, grounding: Boolean = false,
+        model: String = "gemini-4-live", thinking: ThinkingLevel? = null, locked: Boolean = false,
         memories: List<String> = emptyList(), custom: String = "",
     ) = SetupInput(
         model = model, voice = "achird", languageCode = null, thinking = thinking, memories = memories,
         now = ZonedDateTime.of(2026, 12, 10, 9, 30, 0, 0, ZoneId.of("Europe/Warsaw")), locale = Locale.forLanguageTag("pl-PL"),
-        customInstructions = custom, registry = registry, locked = locked, googleGrounding = grounding, proactiveVideo = true,
+        customInstructions = custom, registry = registry, locked = locked, proactiveVideo = true,
     )
 
     @Test fun `system instruction has persona, time, memories and custom instructions in order`() {
@@ -39,6 +39,22 @@ class SetupAndProfilesTest {
         assertThat(s).contains("pl-PL")
         assertThat(s.indexOf("Sister is Ana")).isLessThan(s.indexOf("Call me Kai."))
         assertThat(s).doesNotContain("The phone is locked:")
+    }
+
+    @Test fun `reply length follows the thinking level, never markdown`() {
+        fun instr(level: ThinkingLevel?, model: String = "gemini-4-live") = SetupBuilder.build(input(model = model, thinking = level)).systemInstruction
+        assertThat(instr(null)).contains("one to three sentences")
+        assertThat(instr(ThinkingLevel.MINIMAL)).contains("one to three sentences")
+        assertThat(instr(ThinkingLevel.LOW)).contains("a short paragraph")
+        assertThat(instr(ThinkingLevel.MEDIUM)).contains("a few paragraphs")
+        assertThat(instr(ThinkingLevel.MEDIUM)).contains("reasoning")
+        assertThat(instr(ThinkingLevel.HIGH)).contains("as long as the answer needs")
+        // A model without thinking levels stays brief whatever the setting says.
+        assertThat(instr(ThinkingLevel.HIGH, model = "gemini-9-live")).contains("one to three sentences")
+        ThinkingLevel.entries.forEach { level ->
+            assertThat(instr(level)).contains("Never use markdown")
+            assertThat(instr(level).split("one to three sentences", "a short paragraph", "a few paragraphs", "as long as the answer needs").size).isEqualTo(2)
+        }
     }
 
     @Test fun `locked phone hides personal tools and says so`() {
@@ -54,6 +70,29 @@ class SetupAndProfilesTest {
         assertThat(s.indexOf("typing to you")).isLessThan(s.indexOf("Sister is Ana"))
     }
 
+    @Test fun `text mode keeps the thinking level's reply length`() {
+        ThinkingLevel.entries.forEach { level ->
+            val s = SetupBuilder.build(input(thinking = level).copy(textMode = true)).systemInstruction
+            assertThat(s).contains(SetupBuilder.replyLength(level))
+            assertThat(s).doesNotContain("a little longer")
+            assertThat(s).contains("without markdown")
+        }
+    }
+
+    @Test fun `text mode at medium and high steers lists, tables and code to show_formatted`() {
+        val withTool = ToolRegistry(listOf(tool("quick_search", lock = true), tool("show_formatted", lock = true)))
+        fun instr(level: ThinkingLevel?, text: Boolean = true, reg: ToolRegistry = withTool) =
+            SetupBuilder.build(input(thinking = level).copy(textMode = text, registry = reg)).systemInstruction
+        assertThat(instr(ThinkingLevel.MEDIUM)).contains(SetupBuilder.FORMATTED)
+        assertThat(instr(ThinkingLevel.HIGH)).contains(SetupBuilder.FORMATTED)
+        assertThat(instr(ThinkingLevel.HIGH).indexOf(SetupBuilder.FORMATTED)).isGreaterThan(instr(ThinkingLevel.HIGH).indexOf("typing to you"))
+        assertThat(instr(null)).doesNotContain(SetupBuilder.FORMATTED)
+        assertThat(instr(ThinkingLevel.LOW)).doesNotContain(SetupBuilder.FORMATTED)
+        assertThat(instr(ThinkingLevel.HIGH, text = false)).doesNotContain(SetupBuilder.FORMATTED)
+        assertThat(instr(ThinkingLevel.HIGH, reg = registry)).doesNotContain(SetupBuilder.FORMATTED)
+        assertThat(instr(ThinkingLevel.HIGH, reg = withTool.withEnabled(mapOf("show_formatted" to false)))).doesNotContain(SetupBuilder.FORMATTED)
+    }
+
     @Test fun `thinking mode forces non-blocking declarations`() {
         val setup = SetupBuilder.build(input(thinking = ThinkingLevel.MEDIUM))
         assertThat(setup.thinkingLevel).isEqualTo(ThinkingLevel.MEDIUM)
@@ -66,15 +105,6 @@ class SetupAndProfilesTest {
         assertThat(setup.thinkingLevel).isNull()
         assertThat(setup.proactiveVideo).isFalse()
         assertThat(setup.tools.functions.map { it.behavior }.toSet()).containsExactly(null)
-    }
-
-    @Test fun `grounding combines with functions when the profile allows, else replaces them`() {
-        val g = SetupBuilder.build(input(grounding = true))
-        assertThat(g.tools.googleSearch).isTrue()
-        assertThat(g.tools.functions).isNotEmpty()
-        val noCombo = SetupBuilder.tools(registry, false, null, true, CapabilityProfile.Gemini4Live.copy(groundingWithFunctions = false))
-        assertThat(noCombo.googleSearch).isTrue()
-        assertThat(noCombo.functions).isEmpty()
     }
 
     @Test fun `profile tool caps by thinking level`() {

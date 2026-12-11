@@ -87,6 +87,7 @@ data class GeneralPrefs(
     val silenceTimeoutSec: Int? = 10,
     val confirmations: Boolean = true,
     val everythingNeedsUnlock: Boolean = false,
+    val locationOnLockScreen: Boolean = false,
     val earcons: Boolean = true,
     val customInstructions: String = "",
     val monthlyCapUsd: Double? = null,
@@ -229,18 +230,15 @@ private fun GeneralSection(p: GeneralPrefs, onPrefs: (GeneralPrefs) -> Unit) {
             TextButton(onClick = { onPrefs(p.copy(language = language)) }, enabled = language != p.language) { Text("Save") }
         }
         Text("Thinking by default", style = MaterialTheme.typography.bodyMedium)
-        listOf("MINIMAL" to "Fast (minimal)", "LOW" to "Low", "MEDIUM" to "Medium").forEach { (id, label) ->
+        listOf("MINIMAL" to "Fast (minimal)", "LOW" to "Low", "MEDIUM" to "Medium", "HIGH" to "High").forEach { (id, label) ->
             ChoiceRow(label, selected = p.thinkingDefault == id) { onPrefs(p.copy(thinkingDefault = id)) }
         }
         Text("End after silence", style = MaterialTheme.typography.bodyMedium)
         SILENCE_CHOICES.forEach { sec -> ChoiceRow(sec?.let { "$it s" } ?: "Never", selected = p.silenceTimeoutSec == sec) { onPrefs(p.copy(silenceTimeoutSec = sec)) } }
         SwitchRow("Ask before sending, calling, deleting, paying", p.confirmations) { onPrefs(p.copy(confirmations = it)) }
         SwitchRow("On the lock screen, everything needs unlock", p.everythingNeedsUnlock) { onPrefs(p.copy(everythingNeedsUnlock = it)) }
+        SwitchRow("Location on the lock screen", p.locationOnLockScreen) { onPrefs(p.copy(locationOnLockScreen = it)) }
         SwitchRow("Earcons", p.earcons) { onPrefs(p.copy(earcons = it)) }
-        Text(
-            "Google Search grounding: off until it's verified to work together with Purple's tools.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         OutlinedTextField(instructions, { instructions = it }, label = { Text("Custom instructions") }, modifier = Modifier.fillMaxWidth())
         TextButton(onClick = { onPrefs(p.copy(customInstructions = instructions)) }, enabled = instructions != p.customInstructions) { Text("Save instructions") }
         Text("Cost", style = MaterialTheme.typography.titleMedium)

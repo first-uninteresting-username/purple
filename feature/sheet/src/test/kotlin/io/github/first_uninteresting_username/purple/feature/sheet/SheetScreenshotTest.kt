@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
+import io.github.first_uninteresting_username.purple.core.live.session.ThinkingLevel
 import io.github.first_uninteresting_username.purple.core.live.state.Presence
 import org.junit.Rule
 import org.junit.Test
@@ -54,7 +55,12 @@ class SheetScreenshotTest {
         CaptionLine(2, Speaker.Model, "Tomorrow in Warsaw: cloudy, around three degrees, light rain after six."),
     )
 
-    private fun stateFor(p: Presence) = when (p) {
+    private fun choices(selected: ThinkingLevel?) = listOf(ThinkingLevel.LOW to "Low", ThinkingLevel.MEDIUM to "Medium", ThinkingLevel.HIGH to "High")
+        .map { (l, label) -> ThinkingChoice(l, label, selected = l == selected) }
+
+    private fun stateFor(p: Presence) = baseState(p).let { it.copy(thinkingChoices = choices(if (it.thinkingHarder) ThinkingLevel.LOW else null)) }
+
+    private fun baseState(p: Presence) = when (p) {
         Presence.Searching -> SheetUiState(p, captions.take(1), sources = listOf(
             SourceCard("https://a.example", "Warsaw weather forecast", "meteo.pl"),
             SourceCard("https://b.example", "10-day forecast", "yr.no"),
@@ -93,7 +99,19 @@ class SheetScreenshotTest {
     @Test fun listeningDark() = capture("sheet_listening_dark", Presence.Listening, darkTheme = true)
     @Test fun textMode() = capture(
         "sheet_text_mode", Presence.Listening,
-        state = SheetUiState(Presence.Listening, captions + CaptionLine(3, Speaker.User, "And on Saturday?"), textMode = true),
+        state = SheetUiState(Presence.Listening, captions + CaptionLine(3, Speaker.User, "And on Saturday?"), textMode = true, thinkingChoices = choices(null)),
+    )
+    @Test fun textModeFormatted() = capture(
+        "sheet_text_mode_formatted", Presence.Listening,
+        state = SheetUiState(
+            Presence.Listening,
+            listOf(
+                CaptionLine(1, Speaker.User, "Convert 5, 10 and 21 km to miles"),
+                CaptionLine(2, Speaker.Model, "Here they are in a table."),
+                CaptionLine(3, Speaker.Model, "| km | miles |\n|---|---|\n| 5 | **3.1** |\n| 10 | 6.2 |\n| 21 | 13.0 |\n\nWorked out with `km × 0.621`:\n1. Multiply\n2. Round to one decimal", formatted = true),
+            ),
+            textMode = true, thinkingChoices = choices(null),
+        ),
     )
     @Test fun speakingReducedMotion() = capture("sheet_speaking_reduced_motion", Presence.Speaking, reducedMotion = true)
 }

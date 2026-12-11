@@ -1,12 +1,12 @@
 {
   "formatVersion": 1,
   "database": {
-    "version": 1,
-    "identityHash": "0dd008afa2aab894320dd8d33ebaa41e",
+    "version": 2,
+    "identityHash": "d8275b3840ee0d25e00a887c91704df2",
     "entities": [
       {
         "tableName": "conversations",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `startedAt` INTEGER NOT NULL, `endedAt` INTEGER, `title` TEXT, `model` TEXT NOT NULL, `usedGoogleGrounding` INTEGER NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `startedAt` INTEGER NOT NULL, `endedAt` INTEGER, `title` TEXT, `model` TEXT NOT NULL)",
         "fields": [
           {
             "fieldPath": "id",
@@ -34,12 +34,6 @@
             "fieldPath": "model",
             "columnName": "model",
             "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "usedGoogleGrounding",
-            "columnName": "usedGoogleGrounding",
-            "affinity": "INTEGER",
             "notNull": true
           }
         ],
@@ -465,7 +459,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '0dd008afa2aab894320dd8d33ebaa41e')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd8275b3840ee0d25e00a887c91704df2')"
     ]
   }
 }

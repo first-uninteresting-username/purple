@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.google.common.truth.Truth.assertThat
+import io.github.first_uninteresting_username.purple.core.live.session.ThinkingLevel
 import io.github.first_uninteresting_username.purple.core.live.state.Presence
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +27,8 @@ class SheetUiTest {
         onMute = { events += "mute:$it" },
         onCamera = { events += "camera:$it" },
         onShareScreen = { events += "share:$it" },
-        onThinkHarder = { events += "think:$it" },
+        onThinkHarder = { events += "think" },
+        onThinkingLevel = { events += "level:$it" },
         onEnd = { events += "end" },
         onConfirm = { events += "confirm" },
         onConfirmForSession = { events += "confirmSession" },
@@ -50,7 +52,21 @@ class SheetUiTest {
         compose.onNodeWithContentDescription("Share screen").performClick()
         compose.onNodeWithContentDescription("Think harder").performClick()
         compose.onNodeWithContentDescription("End").performClick()
-        assertThat(events).containsExactly("mute:false", "camera:true", "share:true", "think:true", "end").inOrder()
+        assertThat(events).containsExactly("mute:false", "camera:true", "share:true", "think", "end").inOrder()
+    }
+
+    @Test fun `thinking menu picks a level directly`() {
+        show(SheetUiState(
+            Presence.Listening,
+            thinkingChoices = listOf(
+                ThinkingChoice(ThinkingLevel.LOW, "Low", selected = false),
+                ThinkingChoice(ThinkingLevel.MEDIUM, "Medium", selected = true),
+                ThinkingChoice(ThinkingLevel.HIGH, "High", selected = false),
+            ),
+        ))
+        compose.onNodeWithContentDescription("Choose thinking level").performClick()
+        compose.onNodeWithText("High").performClick()
+        assertThat(events).containsExactly("level:HIGH")
     }
 
     @Test fun `text mode hides the mic, shows the input and sends typed text`() {
@@ -61,6 +77,17 @@ class SheetUiTest {
         compose.onNodeWithContentDescription("Send").performClick()
         compose.onNodeWithContentDescription("Talk").performClick()
         assertThat(events).containsExactly("send:Hello", "text:false").inOrder()
+    }
+
+    @Test fun `a formatted card renders its markdown, not the symbols`() {
+        show(SheetUiState(Presence.Listening, textMode = true, captions = listOf(
+            CaptionLine(1, Speaker.Model, "## Steps\n1. **Preheat** the oven\n- `code`", formatted = true),
+        )))
+        compose.onNodeWithText("Steps").assertIsDisplayed()
+        compose.onNodeWithText("Preheat the oven").assertIsDisplayed()
+        compose.onNodeWithText("1.").assertIsDisplayed()
+        compose.onNodeWithText("code").assertIsDisplayed()
+        compose.onNodeWithText("## Steps", substring = true).assertDoesNotExist()
     }
 
     @Test fun `type toggle turns text mode on`() {

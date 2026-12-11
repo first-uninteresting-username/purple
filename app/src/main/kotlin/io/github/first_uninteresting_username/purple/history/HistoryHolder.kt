@@ -46,12 +46,13 @@ class HistoryHolder(
         }
     }
 
-    fun actions(onBack: () -> Unit, onOpenSource: (String) -> Unit) = HistoryActions(
+    fun actions(onBack: () -> Unit, onOpenSource: (String) -> Unit, onContinue: (Long) -> Unit) = HistoryActions(
         onQuery = ::search,
         onSelect = ::select,
         onCloseDetail = { _state.update { it.copy(selected = null) } },
         onDelete = { id -> scope.launch { dao.delete(id); _state.update { it.copy(selected = null) }; refreshSearch() } },
         onOpenSource = onOpenSource,
+        onContinue = onContinue,
         onBack = onBack,
     )
 
@@ -94,7 +95,8 @@ class HistoryHolder(
         }
     }
 
-    private fun item(c: ConversationEntity) = HistoryItem(c.id, title(c), HistoryFormat.whenLabel(c.startedAt, now(), zone()))
+    /** Listed by last activity (a continued conversation moves up). */
+    private fun item(c: ConversationEntity) = HistoryItem(c.id, title(c), HistoryFormat.whenLabel(c.endedAt ?: c.startedAt, now(), zone()))
 
     private fun title(c: ConversationEntity) = c.title ?: "Conversation"
 }

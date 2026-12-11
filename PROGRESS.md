@@ -89,8 +89,6 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 - N2: "Think harder" from MINIMAL = new session at LOW/MEDIUM seeded with the transcript so far
   (server refuses resuming across the MINIMAL↔thinking boundary); LOW↔MEDIUM↔HIGH = resume with handle.
 - N2: voice previews are generated on demand with a short Live session and cached per voice id.
-- N2: Google grounding + functions assumed combinable (docs say yes) behind a per-model capability
-  flag with a runtime fallback to "grounding disables other tools"; unverified because of quota.
 - N3: state = main phase + overlays (tools by call id, confirmation, reconnecting, media sharing).
   Presence priority: Error > Confirm > Reconnecting > Connecting > UserSpeaking > Speaking > Acting >
   Searching > Thinking > Listening (voices win over background tool activity). Added `Hidden` for
@@ -155,7 +153,7 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 - N14: `ExaWiring` routes Exa source callbacks to sheet source cards (newest first, deduped,
   max 8, domain without `www.`) and Exa usage to the controller; the sheet shows the session's
   Gemini + Exa spend ("$0.004 this conversation", new optional `SheetUiState.cost`). Sources open
-  in a Custom Tab, falling back to ACTION_VIEW. Google grounding stays off (open question).
+  in a Custom Tab, falling back to ACTION_VIEW.
 
 ## Decisions (auto run 1, 2026-12-10)
 - D1a: earcons are synthesized by `tools/earcons/make_earcons.py` (+ `make_earcons.sh`, ffmpeg from
@@ -220,8 +218,8 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 
 - D5: history screen in `:feature:history`: FTS prefix search (`eiffel tow` → `eiffel* tow*`, 200 ms
   debounce), list/detail side by side at ≥840 dp, one pane on phones; detail shows both sides,
-  sources (Custom Tab), Gemini/Exa cost split, tool-call count, delete. No "resume a past
-  conversation" (the plan doesn't ask for it). Reached from the launcher ("History").
+  sources (Custom Tab), Gemini/Exa cost split, tool-call count, delete. Reached from the launcher
+  ("History"). "Continue" was added later (PLAN.md "History").
 - D6: memory tools `remember` (Creates → confirm), `forget` (Deletes → confirm; by words or id),
   `list_memories`; all need unlock (memory is personal). Memory list with "Forget" in settings.
   Backup file: `PURPLEB1` ‖ salt ‖ PBKDF2-HMAC-SHA256 iterations (600k) ‖ IV ‖ AES-256-GCM(gzip
@@ -276,14 +274,69 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 - D15: settings: language hint, thinking default, silence timeout (5/10/20/30/60 s/never),
   confirmations on/off (off = `SessionToolPolicy.skipConfirmations`; the model can still force a
   prompt), lock-screen scope (everything needs unlock = tools wrapped with lockScreenAllowed false),
-  earcons, custom instructions, monthly total + cap, per-tool toggles, Google grounding shown as
-  off (open question). Debug panel: in-memory ring buffer (300) of Live events, tool calls with
+  earcons, custom instructions, monthly total + cap, per-tool toggles. Debug panel: in-memory ring buffer (300) of Live events, tool calls with
   latency, usage tokens, reconnects, errors, costs; never persisted.
 - D16: `.github/workflows/release.yml` on `v*` tags (GMS check, tests, signed `assembleRelease`
   from secrets `PURPLE_KEYSTORE_BASE64`, `PURPLE_KEYSTORE_PASSWORD`, `PURPLE_KEY_ALIAS`,
   `PURPLE_KEY_PASSWORD`, GitHub release with generated notes + sha256). Not dispatchable until it
   is on `main`; CI builds the minified release APK unsigned on every run instead. README documents
   the secrets.
+
+## Decisions (next batch, 2026-12-10, branch `feat/next-batch`)
+- B1: Google's built-in search tool is gone everywhere (setting, setup flag, capability fields,
+  connector, verify scripts, docs). History DB v2 drops the conversation flag column with a
+  manual `Migration(1, 2)` that rebuilds the table like Room's own migrations (copy kept columns,
+  swap tables; `DROP COLUMN` failed on Robolectric's older SQLite), tested by `MigrationTest`;
+  `1.json` is removed (a manual migration doesn't need it). Old backups import fine (unknown keys
+  are ignored). Left on purpose: Exa's own Agent API field `output.grounding` (Exa's citations,
+  unrelated to Google; `ExaClient`, its test fixture, `e_exa.py`, docs/verify.md), so
+  `grep -ri grounding` finds only those lines and this note.
+- B2: `copy_to_clipboard(text)`: `ClipboardManager.setPrimaryClip` (plain text, label "Purple"),
+  ≤100k characters, text kept exactly (no trimming), works on the lock screen, never confirms.
+  Android shows its own "copied" toast.
+- B3: thinking: settings default gains High. Split button: main part = toggle between the default
+  and one level above it (same as the old toggle), arrow = menu of Low/Medium/High from the
+  capability profile (none for unknown models). Reply length per level lives in
+  `SetupBuilder.replyLength`; `changeThinking` takes the new instruction: reseeded sessions start
+  with it, resumed ones (Low↔Medium↔High) get a `contextUpdate` with it queued right after setup
+  (the resumed server session would otherwise keep the old one). Lock/tool context updates now
+  rebuild the instruction for the level in effect, not the configured default. No
+  `maxOutputTokens` exists anywhere. After rebasing onto text mode (PR #5): `TEXT_MODE` no longer
+  says "go a little longer" (the level's length rule applies), and `setTextMode` rebuilds the
+  instruction for the level in effect.
+- B4: Continue: `SessionController.start(continueConversation = id)`; `HistoryStore.prior(id)`
+  loads turns + source URLs; `ResilientLiveSession(initialSeed = …)` seeds the first connection
+  only; `CaptionLog(prior = …)` shows earlier lines and includes them in later reseeds (newest
+  turns up to 60k characters) without recording them again; `ConversationRecorder(continuing =
+  id, knownSources = …)` appends. Retention and list order use `COALESCE(endedAt, startedAt)`.
+- B6: `weather` (`:core:tools/weather`): Open-Meteo forecast + geocoding, no key, OkHttp GETs.
+  Args `place?`, `days` 1–16 (default 3), `hours` 1–48 (default 12). Returns place label, current
+  (temperature, feels like, conditions from WMO codes, wind, humidity, precipitation, daylight),
+  hourly (HH:mm) and daily (weekday date, high/low, precipitation and chance, sunrise/sunset), all
+  as spoken-ready strings with units. Units: imperial only for US/LR/MM locales, else metric
+  (°C, km/h, mm); geocoding language = device language. Lock screen OK, no confirm, Search
+  presentation. Without a place it uses `LocationTools.locate()` (`Result<WeatherPlace>`; the
+  failure's message goes to the model with "Ask which place they mean").
+- B7: `run_code` (PLAN.md "Code execution"): `CodeRunner` + `CodeTools` in pure-JVM `:core:tools`
+  behind `JsEngine`/`JsIsolate`, unit-tested with a fake engine (timeout closes the isolate and
+  keeps the engine, truncation, error mapping, reconnect after out-of-memory / dead sandbox, fresh
+  isolate per call). `AndroidJsEngine` in `:app` maps the library's exceptions; console messages
+  are collected with a 50 ms grace after the result (they arrive over IPC). Support is probed
+  once per process (3 s cap, not cached on timeout).
+- B8: `get_location` (user's answers 2026-12-11: precision = whatever the user grants; lock screen
+  = the user's choice, so a setting, off by default; public Nominatim). `:core:tools/location`:
+  `LocationSource`, `NominatimClient` (Mutex, 1 s spacing, 32-entry cache keyed by ~10 m / ~1 km
+  cell), `LocationTools` (tested with MockWebServer and a fake source). `:app`:
+  `AndroidLocationSource` (permission dialog asks fine + coarse and accepts either; never prompts
+  while locked), the `locationOnLockScreen` setting (DataStore, backup, settings switch) wraps the
+  tool with `requiringUnlock()` when off, and the weather tool's "here" checks it too.
+- B9: formatted text in text mode (user: yes). Live native audio can't put markdown in its
+  transcript, so it's a tool: `show_formatted` (`:core:tools/display`), a markdown parser in
+  `:core:live/text` (pure JVM, tested), `FormattedText` in the sheet, `CaptionLog.addFormatted`
+  (a finished model line, recorded to history). `SetupBuilder.FORMATTED` is added in text mode at
+  Medium/High when the tool is enabled. New baseline `sheet_text_mode_formatted`.
+- The earlier question "thinking escalation reseeds instead of resuming, OK?" is settled: the
+  user's brief for this batch builds on it.
 
 ## Stubbed / not started (outside N1–N14)
 - Launcher shortcuts "Camera" and "Screen" (PLAN.md entry points) are not added; only "Talk".
@@ -334,15 +387,48 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 - MCP: add a server with a token, tools list/allowlist, a read tool runs silently, a write tool asks.
 - Onboarding on a fresh install; settings toggles take effect next session.
 
+### Next batch (feat/next-batch)
+- run_code: "what's 17.5% of 2,340", "how many days until 24 June", "convert 250 euros to złoty"
+  (search for the rate, then compute), "how many words in this text": the model calls run_code
+  (debug panel) and answers exactly. Works on the lock screen. Ask for an endless loop ("run
+  while(true){}"): it stops after 5 s and Purple says so; the next calculation works. Check
+  the WebView on the phone (Vanadium's WebView on GrapheneOS) supports the sandbox: if it
+  doesn't, run_code is absent from the tool list (debug panel / per-tool toggles still list it).
+- Weather: "what's the weather in Kraków", "will it rain tomorrow in Gdańsk", "weather this
+  weekend in Berlin": metric units, sensible conditions; works on the lock screen. "What's the
+  weather" with no place uses the phone's location (named in the answer); locked with "Location
+  on the lock screen" off, it asks for a place or an unlock.
+- Location: "where am I?" the first time → Android's location dialog (choose precise, then later
+  try approximate in Apps → Purple → Permissions); precise answers with the street, approximate
+  with the town. Deny → Purple says location isn't allowed and where to allow it. Location off in
+  quick settings → "location is turned off". GrapheneOS with approximate only and network
+  location off → the "no network location source" message. Indoors with no GPS → a fix within
+  ~20 s or "couldn't get a fix". Locked: off by default (asks to unlock); turn on Settings →
+  "Location on the lock screen" and it answers locked. Also check it works while the assistant
+  sheet is over another app (foreground location access).
+- Formatted text: text mode at Medium or High, ask "steps to make pancakes", "compare km and
+  miles for 5, 10, 21 km in a table", "a Kotlin function that reverses a string": a card with a
+  list / table / code block appears, plus a short sentence. At Fast/Low or in voice no cards.
+  History shows the card as its markdown source.
+- Google search removal: after updating from an older build, history still opens (DB v1 → v2
+  migration keeps every conversation); Settings has no Google search line; web questions still
+  use Exa with source cards.
+- Clipboard: "copy that answer" / "copy the number" / "copy the link" → Android's "copied" toast,
+  paste in another app gives exactly that text; also works from the lock screen.
+- Thinking: Settings → Thinking by default → High; a new session starts at "Think: high" and gives
+  long answers. Sheet split button: tap = one level above the default and back; the arrow opens
+  Low / Medium / High with a tick on the active one; each pick reconnects. Listen for the length
+  change right after a switch, especially Low → Medium → High (resumed session + context update:
+  check the server applies the new instruction). No markdown or read-out symbols at High. In
+  text mode, the reply length also follows the level, and switching level keeps text mode.
+- Continue: History → a conversation → Continue: the sheet opens with the last lines of that
+  conversation, the model remembers it ("what did we decide?"); afterwards the same history entry
+  has the new turns, sources and a higher cost, and it moved to the top of the list. Long
+  conversations (many turns) still connect. Try Continue while a session is already running
+  (the running one is shown).
+
 ## Questions for the user
-- The Gemini key's project has no Google Search grounding quota (Live closes with 1011 "exceeded
-  your current quota"; REST generateContent with googleSearch → 429), while everything else works.
-  Please check the project's grounding quota/billing, then run
-  `tools/verify/run.sh a_grounding_tools.py` to confirm grounding + function tools in one session.
-- PLAN.md says thinking escalation = "reconnect with resumption handle and new level". The server
-  rejects that from MINIMAL to LOW/MEDIUM/HIGH ("Cannot resume session with a different model or
-  thinking_level mode"). Built instead: new session seeded with our transcript (context is kept as
-  text; audio nuance and earlier tool results only as transcript). OK?
+- None open. (Location and formatted-text questions answered 2026-12-11, see B8, B9.)
 
 ## Run log
 - Auto run 1 (2026-12-10 11:29): opened draft PR #2; D1–D16 built, each pushed and checked on CI

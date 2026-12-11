@@ -92,3 +92,15 @@ class GatedTool(override val spec: ToolSpec) : Tool {
     val calls = mutableListOf<JsonObject>()
     override suspend fun invoke(args: JsonObject): ToolResult { calls += args; return gate.await() }
 }
+
+class FakeHistoryStore(private val priors: Map<Long, io.github.first_uninteresting_username.purple.core.data.db.PriorConversation> = emptyMap()) :
+    io.github.first_uninteresting_username.purple.core.data.db.HistoryStore {
+    val log = mutableListOf<String>()
+    override suspend fun startConversation(model: String, at: Long) = 1L.also { log += "start" }
+    override suspend fun addTurn(conversationId: Long, speaker: io.github.first_uninteresting_username.purple.core.data.db.Speaker, text: String, at: Long) { log += "turn:$conversationId:$speaker:$text" }
+    override suspend fun addSource(conversationId: Long, url: String, title: String?, kind: io.github.first_uninteresting_username.purple.core.data.db.SourceKind, at: Long) { log += "source:$conversationId:$url" }
+    override suspend fun toolStarted(conversationId: Long, callId: String, name: String, argsJson: String, at: Long) { log += "tool:$conversationId:$name" }
+    override suspend fun toolFinished(conversationId: Long, callId: String, status: io.github.first_uninteresting_username.purple.core.data.db.ToolCallStatus, resultJson: String?, at: Long) {}
+    override suspend fun endConversation(conversationId: Long, at: Long, title: String?) { log += "end:$conversationId" }
+    override suspend fun prior(conversationId: Long) = priors[conversationId]
+}

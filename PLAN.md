@@ -10,8 +10,8 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   Fast default (`thinking_level` omitted/MINIMAL: BLOCKING + NON_BLOCKING tools, response
   scheduling SILENT/WHEN_IDLE/INTERRUPT) or LOW/MEDIUM/HIGH (NON_BLOCKING only, track
   `server_content.interaction_status`). 128k context, >2,000 preset voices, Proactive Video,
-  `send_context_update` for mid-session system instruction/tool changes. Google Search grounding
-  supported; code execution, URL context, structured output not.
+  `send_context_update` for mid-session system instruction/tool changes. Built-in code
+  execution, URL context and structured output are not supported.
 - Session limits: connection ~10 min (GoAway ~60 s before), audio-only 15 min, audio+video 2 min,
   unless context window compression + session resumption are used.
 - Android SDKs: Firebase AI Logic Live (preview; docs list `gemini-3.8-live`, not 4 yet) or
@@ -58,6 +58,13 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   `realtimeInput.text`; the conversation shows full lines (scrollable, selectable) with an input
   field above the toolbar. No silence timeout in text mode. The same corner button (a mic) goes
   back to voice. Each new session starts in voice.
+- Formatted replies in text mode (user, 2026-12-11): at Medium and High the model may show lists,
+  steps, tables and code formatted. The reply itself is a speech transcript and can't carry
+  markdown, so it calls `show_formatted(markdown)`, which adds a card to the conversation (full
+  width; headings, lists, tables, code blocks, quotes, bold/italic/inline code; links shown, not
+  opened) and says a sentence about it. The tool is always declared, but the instruction only
+  steers to it in text mode at Medium/High; outside text mode it fails with "say it instead".
+  Cards are recorded in history as the model's line (markdown source).
 
 ### Gemini API usage & cost (checked against pricing page, 2026-12-09)
 - All users use the paid Gemini API (billing-enabled project, own key).
@@ -73,19 +80,36 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
 - `read_url` → `/contents` (full text of a link: from a result, the screen, or a spoken URL).
 - `research` → Exa Agent `POST /agent/runs` `effort: minimal` ($0.012), async; NON_BLOCKING
   tool, model keeps talking, result scheduled in when done. (`/research` endpoint is retired.)
-- Google Search grounding: user setting. If on, the UI must render Google's Search Suggestions
-  with grounded answers, and grounded results may only be stored in the user's own history
-  (Gemini API terms).
+- Web search is Exa only (user, 2026-12-10): Gemini's built-in Google Search tool is not used
+  (no setting, no Search Suggestions UI). History DB v2 drops the per-conversation flag it had.
 - Sources: card carousel slides into the sheet during search; tap → Custom Tab.
 
 ### Reasoning
-- Start `MINIMAL` (lowest latency). "Think harder" escalates to LOW/MEDIUM for that session.
+- Default level is a setting: Fast (`MINIMAL`, lowest latency) / Low / Medium / High. The sheet's
+  thinking split button changes the level for that session (see "Sheet layout").
   At LOW+ all tools must be NON_BLOCKING and `interaction_status` must be tracked.
+- Reply length follows the level (user, 2026-12-10), set in the system instruction: Fast 1–3
+  sentences; Low a short paragraph; Medium a few paragraphs, walking through the reasoning when it
+  helps; High as long as the answer needs, structured spoken explanations fine. Never markdown in
+  speech. A level switch carries the matching instruction: reseeded sessions start with it, resumed
+  ones (Low↔Medium↔High) get it as a context update right after setup. No `maxOutputTokens` is set,
+  so nothing caps the longer replies. Models without thinking levels stay at the Fast rule.
+  Text mode keeps the same length rule (its note only says replies are read, still no markdown;
+  at Medium/High formatted parts go to `show_formatted`, see "Modes"); switching text mode or the
+  level rebuilds the instruction for both.
 
 ### History, memory, language, voice
 - History: text transcripts (input + output audio transcription) + source cards + screenshot
   thumbnails in a local Room DB; searchable in the expanded sheet; auto-delete after 90 days
-  by default (setting: 7 days – forever, plus delete-all). No raw audio stored.
+  by default (setting: 7 days – forever, plus delete-all). No raw audio stored. Retention and the
+  list order count from a conversation's last activity (end), not its start.
+- Continue (user, 2026-12-10): history detail has "Continue". The server can't resume an ended
+  Live session, so it starts a new one seeded with that conversation's transcript (as thinking
+  escalation does; newest turns up to 60k characters), with the earlier lines shown as captions.
+  New turns, sources (deduplicated against the old ones) and cost go to the same conversation;
+  its title stays. History is personal: on the lock screen it asks to unlock first, and fails
+  with "Unlock your phone to continue this conversation" if not. From the launcher history
+  screen; while a session is already running the running one is shown instead.
 - Memory: local `remember` / `forget` tools; facts on device, injected into the system
   instruction at session start; editable list in settings.
 - Language: default English; the model answers in whatever language the user spoke.
@@ -93,6 +117,37 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   TODO verify: does the voices API return sample audio? If not, generate previews another way.
 
 ### Actions & tools
+- Weather (user, 2026-12-10): `weather` tool on Open-Meteo (`api.open-meteo.com` forecast,
+  `geocoding-api.open-meteo.com` for place names; no key, nothing personal sent beyond the place
+  or coordinates). Current conditions + hourly + daily forecast for a named place, or without one
+  the user's location from the location tool. Units from the device locale (metric unless US,
+  Liberia, Myanmar). Allowed on the lock screen, no confirmation; "here" on the lock screen
+  follows the location setting below (off: it asks for a place or an unlock).
+- Location (user, 2026-12-11): `get_location` on Android's LocationManager (fused, else GPS, else
+  network provider; no Play services). Precision is the user's choice in Android's permission
+  dialog: precise gives ~1 m coordinates and a street address, approximate gives Android's blurred
+  fix rounded to 0.01° and a town. Returns coordinates, accuracy, the fix's age and a place name.
+  A fix under a minute old is reused, else a new one (20 s), else one up to 30 min old. Place
+  names from public Nominatim (OpenStreetMap; GrapheneOS has no Geocoder backend): at most one
+  request a second, User-Agent "Purple/<version> (Android voice assistant)", answers cached, only
+  coordinates and language sent; if it fails the coordinates still come back. Lock screen: a
+  setting, "Location on the lock screen", off by default (then it needs unlock). No confirmation.
+  Failures are plain tool errors: permission not granted (or locked before it was ever granted),
+  location off, no provider (approximate-only without network location, as on GrapheneOS without
+  it), no fix in time.
+- Code execution (user, 2026-12-10): Live has no built-in code execution, so `run_code(code)`
+  replaces it: JavaScript in androidx.javascriptengine 1.1.1 (latest stable; `JavaScriptSandbox`,
+  WebView's V8 in a separate process, no network or files). Declared only if
+  `JavaScriptSandbox.isSupported()` and the sandbox has PROMISE_RETURN, ISOLATE_MAX_HEAP_SIZE,
+  CONSOLE_MESSAGING and ISOLATE_TERMINATION (checked once per app process at the first session).
+  One sandbox per session (connected on the first call, closed when the session ends), a fresh
+  isolate per call with a 64 MB heap, 5 s timeout (the isolate is closed, which stops the script),
+  value and console output cut to 4,000 characters each. Running out of memory kills the sandbox;
+  the next call connects a new one. The code runs inside a wrapper: indirect eval (value of the last
+  expression), a returned Promise is awaited, and the value (strings as is, else JSON) or the error
+  comes back as JSON. Result to the model: value + type + console, or the error + console.
+  The description steers the model to it for arithmetic, unit/currency conversion (rates from
+  search), date maths and text processing instead of mental math. No confirmation; lock screen OK.
 - v1 actions: timers/alarms/reminders, open apps & links (incl. Maps navigation), calls &
   messages (contacts lookup, call, draft message).
 - Confirmation: reads are silent; anything that sends/creates/deletes/calls/spends asks by voice
@@ -136,9 +191,6 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
 - MCP: Live API has no native MCP. The app is the MCP client (official Kotlin MCP SDK, or ADK
   Kotlin 2.0's Android `RemoteMcpToolsetConfig`): list tools → FunctionDeclarations, toolCall →
   `tools/call` → tool response. Per-server tool allowlists; `send_context_update` to swap tool sets.
-- VERIFY in prototype: whether Google Search grounding can be combined with function tools on
-  the Developer API Live endpoint (Vertex docs say no). If not, the Google grounding setting
-  disables all other tools for that session.
 - VERIFY: whether ADK Kotlin supports Live (bidi) sessions on Android, or we drive kotlin-genai
   Live ourselves.
 
@@ -167,9 +219,11 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
 ### Sheet layout
 - FloatingToolbar: Mute (ToggleButton), Camera, Share screen, Think harder, End. Toggles are
   filled when on.
-- Think harder (user, 2026-12-10): a toggle with a label showing the level in effect ("Fast",
-  "Think: low"…). On = one level above the configured default (so it always changes something);
-  disabled when the model can't go higher.
+- Think harder (user, 2026-12-10) is a split button labelled with the level in effect ("Fast",
+  "Think: low"…), filled while a level other than the configured default is in effect. The main
+  part steps one level above the default, and from any other level back to the default; the arrow
+  opens a menu of Low / Medium / High (only the levels the model's capability profile supports;
+  no menu for models without thinking levels).
 - Camera on → sheet expands to ~70% height viewfinder; shape + captions overlaid at bottom;
   front/back swap inside.
 - Haptics + earcons. Earcons = own synthesized short tones (~200 ms, shipped as small OGGs,
@@ -262,8 +316,7 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   to the model too.
 
 ### Settings
-- Keys, Live model, voice, language, thinking default, silence timeout, Google
-  grounding, history retention, memory list, MCP servers, confirmations, lock-screen scope,
+- Keys, Live model, voice, language, thinking default, silence timeout, history retention, memory list, MCP servers, confirmations, lock-screen scope, location on the lock screen,
   cost + cap, custom instructions, per-tool toggles, export/import (encrypted file: settings +
   memory + history, never keys), debug panel (live event log: tool calls, tokens, latency).
 
@@ -271,8 +324,8 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
 - Screen: screenshot + AssistStructure captured locally on invoke, sent only when the user asks
   about the screen or the model calls `view_screen`; a "screen shared" indicator marks it.
   (The accessibility service can read the screen too; the same rule applies to its text dumps.)
-- Persona: brief and voice-first: 1–3 spoken sentences, offers to go deeper, names sources,
-  no markdown in speech. Custom instructions are appended after it.
+- Persona: voice-first, length by thinking level (see "Reasoning"), offers to go deeper, names
+  sources, no markdown in speech. Custom instructions are appended after it.
 - Entry points: assistant gesture, headset/car button, QS tile, share target (text/link/image
   → ask about it), launcher icon opens full-screen history/settings with long-press
   shortcuts "Talk", "Camera", "Screen". No widget in v1.
@@ -347,10 +400,10 @@ Session lifecycle details:
 
 1. **Spike**: raw voice loop on the GrapheneOS phone: key in settings, connect `gemini-4-live`,
    mic → model → speaker, barge-in, transcription. Answers the VERIFY items (kotlin-genai on
-   Android, Google grounding + functions, thinking level change, voices API previews).
+   Android, thinking level change, voices API previews).
 2. **Assistant shell**: VoiceInteractionService, sheet UI with presence shape + captions,
    state machine, silence timeout, foreground service, lock-screen limits.
-3. **Search**: Exa tools, source cards, cost tracking, Google grounding setting.
+3. **Search**: Exa tools, source cards, cost tracking.
 4. **History & memory**: Room, history screen (adaptive), memory tools, export/import.
 5. **Vision**: camera, one-shot screen, continuous screen share, Proactive Video toggle.
 6. **Device actions**: timers/alarms/reminders, apps/links/maps, calls/SMS/share, media/device.

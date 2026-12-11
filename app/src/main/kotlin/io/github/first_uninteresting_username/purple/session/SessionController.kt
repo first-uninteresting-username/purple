@@ -6,6 +6,7 @@ import io.github.first_uninteresting_username.purple.core.data.cost.CostTracker
 import io.github.first_uninteresting_username.purple.core.data.cost.GeminiUsageSample
 import io.github.first_uninteresting_username.purple.core.data.cost.Modality
 import io.github.first_uninteresting_username.purple.core.live.session.CapabilityProfile
+import io.github.first_uninteresting_username.purple.core.live.session.HistoryTurn
 import io.github.first_uninteresting_username.purple.core.live.session.LiveConnector
 import io.github.first_uninteresting_username.purple.core.live.session.LiveEvent
 import io.github.first_uninteresting_username.purple.core.live.session.LiveUsage
@@ -41,6 +42,7 @@ import io.github.first_uninteresting_username.purple.feature.sheet.SheetUiState
 import io.github.first_uninteresting_username.purple.feature.sheet.SourceCard
 import io.github.first_uninteresting_username.purple.feature.sheet.Speaker
 import io.github.first_uninteresting_username.purple.feature.sheet.TextCard
+import io.github.first_uninteresting_username.purple.feature.sheet.ThinkingChoice
 import io.github.first_uninteresting_username.purple.core.data.db.HistoryStore
 import io.github.first_uninteresting_username.purple.core.data.db.ToolCallStatus
 import java.util.concurrent.ConcurrentHashMap
@@ -111,6 +113,7 @@ class SessionController(
         /** Level in effect, for the toggle's label; [thinkingAvailable] = it can go higher. */
         val thinkingLabel: String = ThinkingToggle.label(null),
         val thinkingAvailable: Boolean = false,
+        val thinkingChoices: List<ThinkingChoice> = emptyList(),
         val sources: List<SourceCard> = emptyList(),
         /** Gemini + Exa spend of this session, USD. */
         val costUsd: Double = 0.0,
@@ -142,7 +145,8 @@ class SessionController(
     @Volatile private var recorder: ConversationRecorder? = null
     private var captions = CaptionLog()
 
-    private fun newCaptionLog() = CaptionLog(onLineDone = { speaker, text -> recorder?.turn(speaker == Speaker.User, text) })
+    private fun newCaptionLog(prior: List<HistoryTurn> = emptyList()) =
+        CaptionLog(prior = prior, onLineDone = { speaker, text -> recorder?.turn(speaker == Speaker.User, text) })
     private var sessionJob: Job? = null
     private val toolJobs = ConcurrentHashMap<String, Job>()
     private val confirmations = ConcurrentHashMap<String, CompletableDeferred<ConfirmationDecision>>()
@@ -150,14 +154,23 @@ class SessionController(
     /** Text shared into Purple (share target), sent once the first connection is up. */
     @Volatile private var pendingShare: String? = null
 
-    /** Invoke: connect and listen. Ignored while a session is running. [shared] = text the user shared to ask about. */
-    fun start(shared: String? = null) {
+    /** History conversation this session continues (history detail → Continue); null = a new one. */
+    @Volatile private var continuing: Long? = null
+
+    /**
+     * Invoke: connect and listen. Ignored while a session is running. [shared] = text the user
+     * shared to ask about. [continueConversation] = a history conversation to pick up: the new
+     * session is seeded with its transcript (an ended Live session can't be resumed) and new turns,
+     * sources and cost go to the same conversation. History is personal: needs an unlocked phone.
+     */
+    fun start(shared: String? = null, continueConversation: Long? = null) {
         val p = state.value.phase
         if (p != Phase.Idle && p !is Phase.Error) {
             shared?.let { text -> live?.let { s -> scope.launch { runCatching { s.sendText(SessionMessages.shared(text)) } } } }
             return
         }
         pendingShare = shared
+        continuing = continueConversation
         val previous = sessionJob
         dispatch(SessionEvent.Start)
         extras.value = Extras()
@@ -173,7 +186,7 @@ class SessionController(
 
     fun retry() {
         if (state.value.phase !is Phase.Error) return
-        start()
+        start(continueConversation = continuing)
     }
 
     fun tapShape() = dispatch(SessionEvent.TapInterrupt)
@@ -250,7 +263,20 @@ class SessionController(
         val input = cfg.input.copy(textMode = on, locked = locked)
         current = cfg.copy(input = input)
         val profile = CapabilityProfile.forModel(input.model)
-        scope.launch { session.updateContext(SetupBuilder.systemInstruction(input), null, supported = profile.contextUpdate) }
+        // The instruction is rebuilt for the level in effect (reply length), not the configured default.
+        val instruction = SetupBuilder.systemInstruction(input.copy(thinking = thinking))
+        scope.launch { session.updateContext(instruction, null, supported = profile.contextUpdate) }
+    }
+
+    /**
+     * `show_formatted`: a markdown card in the text-mode conversation. False when the user isn't
+     * reading (voice mode or no session), so the model says it instead.
+     */
+    fun showFormatted(markdown: String): Boolean {
+        if (!extras.value.textMode || !state.value.phase.isLive) return false
+        captions.addFormatted(markdown)
+        extras.update { it.copy(captions = captions.lines) }
+        return true
     }
 
     /** A message typed in text mode: shown as the user's line and sent to the model. */
@@ -288,17 +314,39 @@ class SessionController(
         confirmations.remove(id)?.complete(decision)
     }
 
-    /** "Think harder": one level above the configured default for the session; off returns to the default. */
-    fun thinkHarder(on: Boolean) {
+    /** Thinking split button, main part: one level above the configured default, or back to it. */
+    fun thinkHarder() {
+        val cfg = current ?: return
+        setThinking(ThinkingToggle.tap(thinking, cfg.input.thinking, CapabilityProfile.forModel(cfg.input.model)))
+    }
+
+    /**
+     * Switches the session's thinking level (split button menu). Reply length follows the level
+     * (system instruction), so the new session gets the matching instruction.
+     */
+    fun setThinking(level: ThinkingLevel?) {
         val session = live ?: return
         val cfg = current ?: return
         val profile = CapabilityProfile.forModel(cfg.input.model)
-        val level = if (on) ThinkingToggle.harder(cfg.input.thinking, profile) ?: return else cfg.input.thinking
         if (!profile.supportsThinking(level)) return
+        if ((level ?: ThinkingLevel.MINIMAL) == (thinking ?: ThinkingLevel.MINIMAL)) return
         thinking = level
-        val tools = SetupBuilder.tools(cfg.input.registry, locked, level, cfg.input.googleGrounding, profile)
-        session.changeThinking(level, tools) { captions.history() }
-        extras.update { it.copy(thinkingHarder = on, thinkingLabel = ThinkingToggle.label(level)) }
+        val input = cfg.input.copy(locked = locked, thinking = level)
+        val tools = SetupBuilder.tools(input.registry, locked, level, profile)
+        session.changeThinking(level, tools, SetupBuilder.systemInstruction(input)) { captions.history() }
+        updateThinkingUi(cfg, profile)
+    }
+
+    private fun updateThinkingUi(cfg: SessionConfig, profile: CapabilityProfile) = extras.update {
+        val raised = ThinkingToggle.raised(thinking, cfg.input.thinking)
+        it.copy(
+            thinkingHarder = raised,
+            thinkingLabel = ThinkingToggle.label(thinking),
+            thinkingAvailable = raised || ThinkingToggle.harder(cfg.input.thinking, profile) != null,
+            thinkingChoices = ThinkingToggle.menuLevels(profile).map { l ->
+                ThinkingChoice(l, l.name.lowercase().replaceFirstChar(Char::uppercase), selected = raised && l == thinking)
+            },
+        )
     }
 
     @Volatile private var endJob: Job? = null
@@ -342,10 +390,11 @@ class SessionController(
         val cfg = current ?: return
         val input = cfg.input.copy(registry = registry, locked = locked)
         current = cfg.copy(input = input)
+        val forInstruction = input.copy(thinking = thinking)
         dispatcher?.registry = registry
         val profile = CapabilityProfile.forModel(input.model)
-        val tools = SetupBuilder.tools(registry, locked, thinking, input.googleGrounding, profile)
-        scope.launch { session.updateContext(SetupBuilder.systemInstruction(input), tools, supported = profile.contextUpdate) }
+        val tools = SetupBuilder.tools(registry, locked, thinking, profile)
+        scope.launch { session.updateContext(SetupBuilder.systemInstruction(forInstruction), tools, supported = profile.contextUpdate) }
     }
 
     fun onLockChanged(nowLocked: Boolean) {
@@ -353,9 +402,9 @@ class SessionController(
         locked = nowLocked
         val session = live ?: return
         val cfg = current ?: return
-        val input = (current ?: cfg).input.copy(locked = nowLocked)
+        val input = cfg.input.copy(locked = nowLocked, thinking = thinking)
         val profile = CapabilityProfile.forModel(input.model)
-        val tools = SetupBuilder.tools(input.registry, nowLocked, thinking, input.googleGrounding, profile)
+        val tools = SetupBuilder.tools(input.registry, nowLocked, thinking, profile)
         scope.launch { session.updateContext(SetupBuilder.systemInstruction(input), tools, supported = profile.contextUpdate) }
     }
 
@@ -372,18 +421,27 @@ class SessionController(
         val cfg = loaded.copy(input = loaded.input.copy(textMode = extras.value.textMode))
         current = cfg
         val profile = CapabilityProfile.forModel(cfg.input.model)
-        extras.update {
-            it.copy(
-                thinkingLabel = ThinkingToggle.label(cfg.input.thinking),
-                thinkingAvailable = ThinkingToggle.harder(cfg.input.thinking, profile) != null,
-            )
+        val continueId = continuing
+        val prior = if (continueId != null && history != null) {
+            if (lockState.isLocked() && !unlocker.requestUnlock()) {
+                fail(ErrorReason.Unknown, SessionMessages.UNLOCK_TO_CONTINUE); return
+            }
+            history.prior(continueId) ?: run { fail(ErrorReason.Unknown, SessionMessages.CONVERSATION_GONE); return }
+        } else null
+        if (prior != null) {
+            captions = newCaptionLog(prior.turns.map { HistoryTurn(it.fromUser, it.text) })
+            extras.update { it.copy(captions = captions.lines) }
         }
-        recorder = history?.let { ConversationRecorder(scope, it, cfg.input.model) }
+        recorder = history?.let {
+            ConversationRecorder(scope, it, cfg.input.model, continuing = continueId.takeIf { prior != null }, knownSources = prior?.sourceUrls.orEmpty())
+        }
         locked = cfg.input.locked
-        thinking = cfg.input.thinking
+        thinking = cfg.input.thinking?.takeIf { profile.supportsThinking(it) }
+        updateThinkingUi(cfg, profile)
         try {
             coroutineScope {
-                val session = ResilientLiveSession(connector, SetupBuilder.build(cfg.input), this, retryDelays)
+                val seed = if (prior != null) captions.history() else null
+                val session = ResilientLiveSession(connector, SetupBuilder.build(cfg.input), this, retryDelays, initialSeed = seed)
                 live = session
                 val dispatcher = ToolDispatcher(
                     registry = cfg.input.registry,
@@ -526,7 +584,6 @@ class SessionController(
                 dispatch(SessionEvent.ToolsCancelled(e.ids))
             }
             is LiveEvent.Usage -> recordUsage(cfg.input.model, e.usage)
-            is LiveEvent.Grounding -> Unit // Google grounding stays off until verified (PROGRESS.md questions).
             is LiveEvent.GoAway, is LiveEvent.ResumptionHandle -> Unit // ResilientLiveSession handles these.
         }
     }
@@ -668,6 +725,7 @@ class SessionController(
         thinkingHarder = x.thinkingHarder,
         thinkingLabel = x.thinkingLabel,
         thinkingAvailable = x.thinkingAvailable,
+        thinkingChoices = x.thinkingChoices,
         cost = ExaWiring.costLabel(x.costUsd),
         card = x.card,
         cameraOn = x.cameraOn,

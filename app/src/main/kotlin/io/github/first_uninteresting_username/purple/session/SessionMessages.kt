@@ -56,4 +56,6 @@ object SessionMessages {
 
     const val NO_GEMINI_KEY = "Add your Gemini API key in Purple's settings."
     const val NO_MIC = "Purple needs the microphone permission."
+    const val UNLOCK_TO_CONTINUE = "Unlock your phone to continue this conversation."
+    const val CONVERSATION_GONE = "That conversation is no longer in your history."
 }

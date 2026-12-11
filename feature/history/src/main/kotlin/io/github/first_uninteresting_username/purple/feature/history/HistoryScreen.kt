@@ -60,6 +60,8 @@ data class HistoryActions(
     val onSelect: (Long) -> Unit = {},
     val onCloseDetail: () -> Unit = {},
     val onDelete: (Long) -> Unit = {},
+    /** Start a new voice session that picks this conversation up (seeded with its transcript). */
+    val onContinue: (Long) -> Unit = {},
     val onOpenSource: (String) -> Unit = {},
     val onBack: () -> Unit = {},
 )
@@ -146,6 +148,9 @@ private fun DetailPane(d: HistoryDetail, actions: HistoryActions, showBack: Bool
                 }
                 TextButton(onClick = { actions.onDelete(d.id) }) { Text("Delete") }
             }
+        }
+        item {
+            androidx.compose.material3.Button(onClick = { actions.onContinue(d.id) }, modifier = Modifier.fillMaxWidth()) { Text("Continue") }
         }
         items(d.lines) { line ->
             Text(
