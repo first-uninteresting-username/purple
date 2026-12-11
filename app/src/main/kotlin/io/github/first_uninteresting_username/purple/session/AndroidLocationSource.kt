@@ -1,6 +1,7 @@
 package io.github.first_uninteresting_username.purple.session
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
@@ -75,6 +76,8 @@ class AndroidLocationSource(
 
     private fun ageMs(l: Location) = (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
 
+    // Permission is checked in current() before these run, and SecurityException is caught there.
+    @SuppressLint("MissingPermission")
     private fun lastKnown(providers: List<String>): Location? =
         providers.mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }.minByOrNull(::ageMs)
 
@@ -86,6 +89,8 @@ class AndroidLocationSource(
         null
     }
 
+    // Permission is checked in current() before these run, and SecurityException is caught there.
+    @SuppressLint("MissingPermission")
     private suspend fun current(provider: String): Location? = suspendCancellableCoroutine { cont ->
         val cancel = CancellationSignal()
         cont.invokeOnCancellation { cancel.cancel() }
