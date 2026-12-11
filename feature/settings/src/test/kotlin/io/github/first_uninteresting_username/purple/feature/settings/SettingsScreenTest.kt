@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import com.google.common.truth.Truth.assertThat
 import io.github.first_uninteresting_username.purple.core.live.catalog.LiveModel
 import io.github.first_uninteresting_username.purple.core.live.catalog.Voice
@@ -40,6 +41,7 @@ class SettingsScreenTest {
         onMcpToolAllowed = { id, t, on -> events += "allow:$id:$t:$on" },
         onPrefs = { events += "prefs:${it.silenceTimeoutSec}:${it.confirmations}:${it.locationOnLockScreen}" },
         onToolEnabled = { n, on -> events += "tool:$n:$on" },
+        onSystemPrompt = { events += "prompt:${it?.take(12)}" },
     )
 
     private fun show(state: SettingsUiState) = compose.setContent {
@@ -162,5 +164,16 @@ class SettingsScreenTest {
         compose.onNodeWithContentDescription("Location on the lock screen").performScrollTo().performClick()
         compose.onNodeWithContentDescription("set_timer").performScrollTo().performClick()
         assertThat(events).containsExactly("prefs:null:true:false", "prefs:10:false:false", "prefs:10:true:true", "tool:set_timer:false").inOrder()
+    }
+
+    @Test fun `advanced system prompt can be edited and reset to the default`() {
+        show(SettingsUiState(systemPrompt = "You are Bob."))
+        compose.onNodeWithText("Show").performScrollTo().performClick()
+        compose.onNodeWithText("System prompt (edited)").performScrollTo().assertExists()
+        compose.onNodeWithText("{memories}", substring = true).performScrollTo().assertExists()
+        compose.onNodeWithText("You are Bob.").performScrollTo().performTextReplacement("You are Al.")
+        compose.onNodeWithText("Save prompt").performScrollTo().performClick()
+        compose.onNodeWithText("Reset to default").performScrollTo().performClick()
+        assertThat(events).containsExactly("prompt:You are Al.", "prompt:null").inOrder()
     }
 }

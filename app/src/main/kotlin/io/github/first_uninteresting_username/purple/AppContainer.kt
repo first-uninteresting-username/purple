@@ -267,6 +267,7 @@ class AppContainer(private val context: Context) {
                 now = ZonedDateTime.now(),
                 locale = Locale.getDefault(),
                 customInstructions = s.customInstructions,
+                promptTemplate = s.systemPrompt,
                 registry = registry,
                 locked = keyguard.isKeyguardLocked,
                 proactiveVideo = s.proactiveVideoDefault,

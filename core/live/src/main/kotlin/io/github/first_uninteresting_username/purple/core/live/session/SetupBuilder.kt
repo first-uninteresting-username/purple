@@ -21,6 +21,8 @@ data class SetupInput(
     val resumptionHandle: String? = null,
     /** Text mode: the user types and reads; the model's audio isn't played (PLAN.md "Modes"). */
     val textMode: Boolean = false,
+    /** The user's edited main prompt (Settings → Advanced); null = [SetupBuilder.DEFAULT_PROMPT]. */
+    val promptTemplate: String? = null,
 )
 
 object SetupBuilder {
@@ -78,30 +80,58 @@ If a tool says the phone is locked or a contact isn't visible to Purple, tell th
         ThinkingLevel.HIGH -> "Answer as long as the answer needs; structured spoken explanations (first, second, finally) are fine."
     }
 
-    fun systemInstruction(input: SetupInput): String = buildString {
+    /**
+     * Placeholders the app fills in when it builds the main prompt. Each one is replaced by its text,
+     * or by nothing when it doesn't apply (not locked, voice mode, no memories); a placeholder left
+     * out of an edited prompt drops that part.
+     */
+    enum class Slot(val token: String, val label: String) {
+        REPLY_LENGTH("{reply_length}", "how long replies may be at the current thinking level"),
+        NOW("{now}", "date, time, time zone and device locale"),
+        LOCK_STATE("{lock_state}", "the note that the phone is locked, while it is"),
+        TEXT_MODE("{text_mode}", "text-mode rules, and the show_formatted tool rule at Medium/High thinking"),
+        MEMORIES("{memories}", "the things the user asked Purple to remember"),
+    }
+
+    /** The built-in main prompt. The custom instructions are added after it, not part of it. */
+    val DEFAULT_PROMPT: String = PERSONA.trimIndent() + """
+{reply_length}
+
+{now}
+{lock_state}
+
+{text_mode}
+
+{memories}"""
+
+    fun systemInstruction(input: SetupInput): String {
         val profile = CapabilityProfile.forModel(input.model)
-        append(PERSONA.trimIndent())
-        append('\n').append(replyLength(input.thinking?.takeIf { profile.supportsThinking(it) }))
-        append("\n\nNow: ")
-        append(input.now.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)))
-        append(" (").append(input.now.zone.id).append("). Device locale: ").append(input.locale.toLanguageTag()).append('.')
-        if (input.locked) {
-            append("\nThe phone is locked: personal tools (contacts, messages, calendar, memory, history, phone control) ")
-            append("need the user to unlock first.")
-        }
-        if (input.textMode) {
-            append("\n\n").append(TEXT_MODE.trimIndent())
-            val level = input.thinking?.takeIf { profile.supportsThinking(it) }
-            if ((level == ThinkingLevel.MEDIUM || level == ThinkingLevel.HIGH) && input.registry.isEnabled(SHOW_FORMATTED)) {
-                append('\n').append(FORMATTED)
-            }
-        }
-        if (input.memories.isNotEmpty()) {
-            append("\n\nThings the user asked you to remember:")
-            input.memories.forEach { append("\n- ").append(it.replace('\n', ' ')) }
-        }
+        val level = input.thinking?.takeIf { profile.supportsThinking(it) }
+        val values = mapOf(
+            Slot.REPLY_LENGTH to replyLength(level),
+            Slot.NOW to "Now: " + input.now.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)) +
+                " (" + input.now.zone.id + "). Device locale: " + input.locale.toLanguageTag() + ".",
+            Slot.LOCK_STATE to if (!input.locked) "" else
+                "The phone is locked: personal tools (contacts, messages, calendar, memory, history, phone control) need the user to unlock first.",
+            Slot.TEXT_MODE to if (!input.textMode) "" else buildString {
+                append(TEXT_MODE.trimIndent())
+                if ((level == ThinkingLevel.MEDIUM || level == ThinkingLevel.HIGH) && input.registry.isEnabled(SHOW_FORMATTED)) {
+                    append('\n').append(FORMATTED)
+                }
+            },
+            Slot.MEMORIES to if (input.memories.isEmpty()) "" else buildString {
+                append("Things the user asked you to remember:")
+                input.memories.forEach { append("\n- ").append(it.replace('\n', ' ')) }
+            },
+        )
+        val template = input.promptTemplate?.takeIf { it.isNotBlank() } ?: DEFAULT_PROMPT
+        var text = template.replace("\r\n", "\n")
+        values.forEach { (slot, value) -> text = text.replace(slot.token, value) }
+        // Empty slots leave blank lines behind; more than one blank line in a row means nothing.
+        text = text.lines().joinToString("\n") { it.trimEnd() }.replace(Regex("\n{3,}"), "\n\n").trim()
         if (input.customInstructions.isNotBlank()) {
-            append("\n\nThe user's own instructions:\n").append(input.customInstructions.trim())
+            text += "\n\nThe user's own instructions:\n" + input.customInstructions.trim()
         }
+        return text
     }
 }

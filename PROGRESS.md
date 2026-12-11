@@ -338,6 +338,17 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 - The earlier question "thinking escalation reseeds instead of resuming, OK?" is settled: the
   user's brief for this batch builds on it.
 
+## Decisions (2026-12-11)
+
+- Settings → Advanced → System prompt (user): the main prompt is an editable template with
+  placeholders `{reply_length}`, `{now}`, `{lock_state}`, `{text_mode}`, `{memories}`
+  (`SetupBuilder.Slot`). Empty slots collapse; a left-out placeholder drops that part. Custom
+  instructions stay separate and are always appended. Stored as `Settings.systemPrompt` (null =
+  `SetupBuilder.DEFAULT_PROMPT`, which renders exactly the earlier prompt); in backups. Tool
+  declarations go to Gemini in the setup's `tools`, not the prompt, so they have no placeholder.
+- Voice captions: a ~4-line scrollable strip of the whole conversation that follows new lines
+  unless scrolled up (was: last 3 lines, truncated).
+
 ## Stubbed / not started (outside N1–N14)
 - Launcher shortcuts "Camera" and "Screen" (PLAN.md entry points) are not added; only "Talk".
 - Share target takes text/links only (images would need a vision path into the first turn).

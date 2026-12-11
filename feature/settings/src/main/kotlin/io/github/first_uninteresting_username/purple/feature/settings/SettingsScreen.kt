@@ -1,5 +1,6 @@
 package io.github.first_uninteresting_username.purple.feature.settings
 
+import io.github.first_uninteresting_username.purple.core.live.session.SetupBuilder
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,6 +77,8 @@ data class SettingsUiState(
     val prefs: GeneralPrefs = GeneralPrefs(),
     /** Built-in tools and whether each is on. */
     val tools: List<Pair<String, Boolean>> = emptyList(),
+    /** Edited main system prompt; null = the built-in one. */
+    val systemPrompt: String? = null,
 )
 
 /** The plain preferences of PLAN.md "Settings". */
@@ -154,6 +157,8 @@ data class SettingsActions(
     val onMcpToolAllowed: (serverId: String, tool: String, allowed: Boolean) -> Unit = { _, _, _ -> },
     val onPrefs: (GeneralPrefs) -> Unit = {},
     val onToolEnabled: (String, Boolean) -> Unit = { _, _ -> },
+    /** Save an edited main prompt; null = back to the built-in one. */
+    val onSystemPrompt: (String?) -> Unit = {},
     val onOpenDebug: () -> Unit = {},
     val onBack: () -> Unit = {},
 )
@@ -206,7 +211,41 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
         HorizontalDivider()
         BackupSection(state.backupStatus, actions.onExport, actions.onImport)
         HorizontalDivider()
+        AdvancedSection(state.systemPrompt, actions.onSystemPrompt)
         TextButton(onClick = actions.onOpenDebug) { Text("Debug panel") }
+    }
+}
+
+/**
+ * Advanced: the main system prompt, editable, with the app's placeholders. Collapsed by default.
+ * Custom instructions (Conversation) stay separate and are added after it.
+ */
+@Composable
+private fun AdvancedSection(saved: String?, onSave: (String?) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val current = saved ?: SetupBuilder.DEFAULT_PROMPT
+    var text by rememberSaveable(current) { mutableStateOf(current) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Advanced", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { open = !open }) { Text(if (open) "Hide" else "Show") }
+        }
+        if (!open) return@Column
+        Text("System prompt" + if (saved != null) " (edited)" else "", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            "Purple fills in these placeholders when a session starts; leave one out to drop that part. " +
+                "Custom instructions are still added after this prompt. Tool definitions are sent to Gemini " +
+                "separately from the prompt, so they have no placeholder.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SetupBuilder.Slot.entries.forEach { slot ->
+            Text("${slot.token}: ${slot.label}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        OutlinedTextField(text, { text = it }, label = { Text("System prompt") }, minLines = 6, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { onSave(text) }, enabled = text != current && text.isNotBlank()) { Text("Save prompt") }
+            TextButton(onClick = { text = SetupBuilder.DEFAULT_PROMPT; onSave(null) }, enabled = saved != null || text != current) { Text("Reset to default") }
+        }
     }
 }
 
