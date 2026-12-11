@@ -62,6 +62,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -258,7 +261,7 @@ fun ReplyCard(card: TextCard, onDismiss: () -> Unit, modifier: Modifier = Modifi
  */
 @Composable
 fun Captions(lines: List<CaptionLine>, modifier: Modifier = Modifier) {
-    val scroll = rememberFollowingScroll(lines)
+    val scroll = rememberFollowingScroll()
     Column(
         modifier.fillMaxWidth().heightIn(max = CAPTIONS_MAX_HEIGHT).testTag("captions").verticalScroll(scroll),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -281,7 +284,7 @@ fun Captions(lines: List<CaptionLine>, modifier: Modifier = Modifier) {
  * they've scrolled up to read back (until they scroll to the end again).
  */
 @Composable
-private fun rememberFollowingScroll(lines: List<CaptionLine>): ScrollState {
+private fun rememberFollowingScroll(): ScrollState {
     val scroll = rememberScrollState()
     var follow by remember { mutableStateOf(true) }
     LaunchedEffect(scroll) {
@@ -289,8 +292,16 @@ private fun rememberFollowingScroll(lines: List<CaptionLine>): ScrollState {
             follow = scroll.value >= scroll.maxValue - FOLLOW_SLOP_PX
         }
     }
-    val last = lines.lastOrNull()
-    LaunchedEffect(last?.id, last?.text?.length) { if (follow) scroll.animateScrollTo(scroll.maxValue) }
+    // Driven by layout (maxValue), not by the text: the first pass and every new line land after
+    // measuring, so the newest line is really in view.
+    LaunchedEffect(scroll) {
+        snapshotFlow { scroll.maxValue }.collect { max ->
+            if (follow) {
+                // A drag in progress outranks this scroll and cancels it; the user wins.
+                try { scroll.scrollTo(max) } catch (e: CancellationException) { currentCoroutineContext().ensureActive() }
+            }
+        }
+    }
     return scroll
 }
 
@@ -301,7 +312,7 @@ private val CAPTIONS_MAX_HEIGHT = 120.dp
 /** Text mode: the whole conversation, full lines, scrolled to the newest; text can be selected. */
 @Composable
 fun Conversation(lines: List<CaptionLine>, modifier: Modifier = Modifier) {
-    val scroll = rememberFollowingScroll(lines)
+    val scroll = rememberFollowingScroll()
     SelectionContainer(modifier.fillMaxWidth().heightIn(max = 320.dp)) {
         Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             lines.forEach { line ->
