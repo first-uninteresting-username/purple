@@ -87,6 +87,7 @@ data class GeneralPrefs(
     val silenceTimeoutSec: Int? = 10,
     val confirmations: Boolean = true,
     val everythingNeedsUnlock: Boolean = false,
+    val locationOnLockScreen: Boolean = false,
     val earcons: Boolean = true,
     val customInstructions: String = "",
     val monthlyCapUsd: Double? = null,
@@ -236,6 +237,7 @@ private fun GeneralSection(p: GeneralPrefs, onPrefs: (GeneralPrefs) -> Unit) {
         SILENCE_CHOICES.forEach { sec -> ChoiceRow(sec?.let { "$it s" } ?: "Never", selected = p.silenceTimeoutSec == sec) { onPrefs(p.copy(silenceTimeoutSec = sec)) } }
         SwitchRow("Ask before sending, calling, deleting, paying", p.confirmations) { onPrefs(p.copy(confirmations = it)) }
         SwitchRow("On the lock screen, everything needs unlock", p.everythingNeedsUnlock) { onPrefs(p.copy(everythingNeedsUnlock = it)) }
+        SwitchRow("Location on the lock screen", p.locationOnLockScreen) { onPrefs(p.copy(locationOnLockScreen = it)) }
         SwitchRow("Earcons", p.earcons) { onPrefs(p.copy(earcons = it)) }
         OutlinedTextField(instructions, { instructions = it }, label = { Text("Custom instructions") }, modifier = Modifier.fillMaxWidth())
         TextButton(onClick = { onPrefs(p.copy(customInstructions = instructions)) }, enabled = instructions != p.customInstructions) { Text("Save instructions") }

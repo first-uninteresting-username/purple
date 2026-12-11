@@ -113,7 +113,20 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   `geocoding-api.open-meteo.com` for place names; no key, nothing personal sent beyond the place
   or coordinates). Current conditions + hourly + daily forecast for a named place, or without one
   the user's location from the location tool. Units from the device locale (metric unless US,
-  Liberia, Myanmar). Allowed on the lock screen, no confirmation.
+  Liberia, Myanmar). Allowed on the lock screen, no confirmation; "here" on the lock screen
+  follows the location setting below (off: it asks for a place or an unlock).
+- Location (user, 2026-12-11): `get_location` on Android's LocationManager (fused, else GPS, else
+  network provider; no Play services). Precision is the user's choice in Android's permission
+  dialog: precise gives ~1 m coordinates and a street address, approximate gives Android's blurred
+  fix rounded to 0.01° and a town. Returns coordinates, accuracy, the fix's age and a place name.
+  A fix under a minute old is reused, else a new one (20 s), else one up to 30 min old. Place
+  names from public Nominatim (OpenStreetMap; GrapheneOS has no Geocoder backend): at most one
+  request a second, User-Agent "Purple/<version> (Android voice assistant)", answers cached, only
+  coordinates and language sent; if it fails the coordinates still come back. Lock screen: a
+  setting, "Location on the lock screen", off by default (then it needs unlock). No confirmation.
+  Failures are plain tool errors: permission not granted (or locked before it was ever granted),
+  location off, no provider (approximate-only without network location, as on GrapheneOS without
+  it), no fix in time.
 - Code execution (user, 2026-12-10): Live has no built-in code execution, so `run_code(code)`
   replaces it: JavaScript in androidx.javascriptengine 1.1.1 (latest stable; `JavaScriptSandbox`,
   WebView's V8 in a separate process, no network or files). Declared only if
@@ -295,7 +308,7 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   to the model too.
 
 ### Settings
-- Keys, Live model, voice, language, thinking default, silence timeout, history retention, memory list, MCP servers, confirmations, lock-screen scope,
+- Keys, Live model, voice, language, thinking default, silence timeout, history retention, memory list, MCP servers, confirmations, lock-screen scope, location on the lock screen,
   cost + cap, custom instructions, per-tool toggles, export/import (encrypted file: settings +
   memory + history, never keys), debug panel (live event log: tool calls, tokens, latency).
 

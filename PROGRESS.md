@@ -315,14 +315,21 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   hourly (HH:mm) and daily (weekday date, high/low, precipitation and chance, sunrise/sunset), all
   as spoken-ready strings with units. Units: imperial only for US/LR/MM locales, else metric
   (°C, km/h, mm); geocoding language = device language. Lock screen OK, no confirm, Search
-  presentation. Without a place it uses the location source, which is `{ null }` until
-  `get_location` is built (the tool then says to ask which place).
+  presentation. Without a place it uses `LocationTools.locate()` (`Result<WeatherPlace>`; the
+  failure's message goes to the model with "Ask which place they mean").
 - B7: `run_code` (PLAN.md "Code execution"): `CodeRunner` + `CodeTools` in pure-JVM `:core:tools`
   behind `JsEngine`/`JsIsolate`, unit-tested with a fake engine (timeout closes the isolate and
   keeps the engine, truncation, error mapping, reconnect after out-of-memory / dead sandbox, fresh
   isolate per call). `AndroidJsEngine` in `:app` maps the library's exceptions; console messages
   are collected with a 50 ms grace after the result (they arrive over IPC). Support is probed
   once per process (3 s cap, not cached on timeout).
+- B8: `get_location` (user's answers 2026-12-11: precision = whatever the user grants; lock screen
+  = the user's choice, so a setting, off by default; public Nominatim). `:core:tools/location`:
+  `LocationSource`, `NominatimClient` (Mutex, 1 s spacing, 32-entry cache keyed by ~10 m / ~1 km
+  cell), `LocationTools` (tested with MockWebServer and a fake source). `:app`:
+  `AndroidLocationSource` (permission dialog asks fine + coarse and accepts either; never prompts
+  while locked), the `locationOnLockScreen` setting (DataStore, backup, settings switch) wraps the
+  tool with `requiringUnlock()` when off, and the weather tool's "here" checks it too.
 - The earlier question "thinking escalation reseeds instead of resuming, OK?" is settled: the
   user's brief for this batch builds on it.
 
@@ -384,7 +391,16 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   doesn't, run_code is absent from the tool list (debug panel / per-tool toggles still list it).
 - Weather: "what's the weather in Kraków", "will it rain tomorrow in Gdańsk", "weather this
   weekend in Berlin": metric units, sensible conditions; works on the lock screen. "What's the
-  weather" with no place asks which place until the location tool exists, then uses it.
+  weather" with no place uses the phone's location (named in the answer); locked with "Location
+  on the lock screen" off, it asks for a place or an unlock.
+- Location: "where am I?" the first time → Android's location dialog (choose precise, then later
+  try approximate in Apps → Purple → Permissions); precise answers with the street, approximate
+  with the town. Deny → Purple says location isn't allowed and where to allow it. Location off in
+  quick settings → "location is turned off". GrapheneOS with approximate only and network
+  location off → the "no network location source" message. Indoors with no GPS → a fix within
+  ~20 s or "couldn't get a fix". Locked: off by default (asks to unlock); turn on Settings →
+  "Location on the lock screen" and it answers locked. Also check it works while the assistant
+  sheet is over another app (foreground location access).
 - Google search removal: after updating from an older build, history still opens (DB v1 → v2
   migration keeps every conversation); Settings has no Google search line; web questions still
   use Exa with source cards.
@@ -403,14 +419,7 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   (the running one is shown).
 
 ## Questions for the user
-- Location tool (`get_location`, not built yet): precise or approximate? allowed on the lock
-  screen? Reverse geocoding (GrapheneOS has no Geocoder backend): public Nominatim (OSM; 1 req/s,
-  real User-Agent) or Photon self-hosted on Orchard?
-- Text mode at higher thinking levels: render replies as formatted text (lists, code blocks) in
-  the sheet instead of plain lines? Caveat: Live native-audio models answer in audio only, so text
-  mode shows the output transcription of speech; markdown would be spoken (and read as symbols)
-  unless the model is allowed it only in text mode, where the voice isn't played. Not built until
-  you say.
+- Text mode at higher thinking levels: formatted replies? (location answered 2026-12-11, see B8)
 
 ## Run log
 - Auto run 1 (2026-12-10 11:29): opened draft PR #2; D1–D16 built, each pushed and checked on CI

@@ -25,7 +25,7 @@ class WeatherToolsTest {
     @Before fun setUp() {
         server.start()
         val client = OpenMeteoClient(OkHttpClient(), forecastBase = server.url("/forecast/"), geocodingBase = server.url("/geo/"))
-        tools = WeatherTools(client, locate = { located }, locale = { locale })
+        tools = WeatherTools(client, locate = { located?.let { Result.success(it) } ?: Result.failure(IllegalStateException("Location is turned off on the phone.")) }, locale = { locale })
     }
 
     @After fun tearDown() = server.close()
@@ -117,7 +117,7 @@ class WeatherToolsTest {
 
     @Test fun `no place and no location is a clear error`() = runTest {
         val r = tools.weather.invoke(args()) as ToolResult.Error
-        assertThat(r.message).contains("location")
+        assertThat(r.message).isEqualTo("Location is turned off on the phone. Ask which place they mean.")
         assertThat(server.requestCount).isEqualTo(0)
     }
 

@@ -105,7 +105,7 @@ class AppContainer(private val context: Context) {
 
     /** Built-in tool names for the per-tool toggles in settings. */
     val builtInToolNames: List<String> by lazy {
-        (sessionTools.all + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + weatherTools.all + codeTools.all).map { it.spec.name } +
+        (sessionTools.all + memoryTools.all + screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + locationTools.all + weatherTools.all + codeTools.all).map { it.spec.name } +
             listOf("quick_search", "search", "read_url", "research", "t3_list_threads", "t3_read_thread", "t3_send_message", "t3_start_thread")
     }
 
@@ -128,21 +128,41 @@ class AppContainer(private val context: Context) {
         }?.let { codeSupported = it }
     }
 
-    /** Open-Meteo weather; the phone's location comes with the location tool (not built yet: null). */
+    /** get_location: LocationManager (no Play services) + public Nominatim for the place name. */
+    private val locationTools by lazy {
+        val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "dev"
+        io.github.first_uninteresting_username.purple.core.tools.location.LocationTools(
+            source = io.github.first_uninteresting_username.purple.session.AndroidLocationSource(
+                context, locked = { keyguard.isKeyguardLocked }, ensurePermissions = { perms -> host.ensurePermissions(*perms) },
+            ),
+            places = io.github.first_uninteresting_username.purple.core.tools.location.NominatimClient(
+                http, userAgent = "Purple/$version (Android voice assistant)",
+            ),
+        )
+    }
+
+    /** Open-Meteo weather; "here" uses the location tool, under the same lock-screen setting. */
     private val weatherTools by lazy {
         io.github.first_uninteresting_username.purple.core.tools.weather.WeatherTools(
             io.github.first_uninteresting_username.purple.core.tools.weather.OpenMeteoClient(http),
-            locate = { null },
+            locate = {
+                if (keyguard.isKeyguardLocked && !settings.current().locationOnLockScreen) {
+                    Result.failure(IllegalStateException("Location is off on the lock screen (a setting); the user can unlock or name a place."))
+                } else {
+                    locationTools.locate()
+                }
+            },
         )
     }
 
     val mcp = McpServers(context.settingsStore, keys, http)
 
     private suspend fun registry(exa: ExaTools, mcpTools: List<io.github.first_uninteresting_username.purple.core.tools.Tool>): ToolRegistry {
-        val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty() + memoryTools.all +
-            screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + weatherTools.all + mcpTools +
-            (if (codeSupported == true) codeTools.all else emptyList())
         val s = settings.current()
+        val location = if (s.locationOnLockScreen) locationTools.all else locationTools.all.map { it.requiringUnlock() }
+        val tools = (if (exaKey.isNullOrBlank()) emptyList() else exa.all) + t3?.tools?.all.orEmpty() + memoryTools.all +
+            screenTools.all + deviceTools.all + phoneTools.all + notificationTools.all + agentTools.all + location + weatherTools.all + mcpTools +
+            (if (codeSupported == true) codeTools.all else emptyList())
         val scoped = if (s.lockScreenScope == LockScreenScope.EVERYTHING_REQUIRES_UNLOCK) tools.map { it.requiringUnlock() } else tools
         // Closing Purple always works, locked or not.
         return ToolRegistry(sessionTools.all + scoped).withEnabled(s.disabledTools.associateWith { false })

@@ -23,12 +23,12 @@ import kotlinx.serialization.json.put
 
 /**
  * `weather` (PLAN.md "Weather"): current conditions plus hourly and daily forecast from Open-Meteo,
- * for a named place or, without one, the phone's location ([locate]; null = not available).
+ * for a named place or, without one, the phone's location ([locate]: the place, or why it isn't available).
  * Units follow the device locale. Works on the lock screen; nothing to confirm.
  */
 class WeatherTools(
     private val client: OpenMeteoClient,
-    private val locate: suspend () -> WeatherPlace?,
+    private val locate: suspend () -> Result<WeatherPlace>,
     private val locale: () -> Locale = Locale::getDefault,
 ) {
     val weather: Tool = object : Tool {
@@ -68,7 +68,9 @@ class WeatherTools(
         val place = if (name != null) {
             client.geocode(name, loc.language.ifEmpty { "en" }.lowercase()) ?: return ToolResult.Error("No place called “$name” was found.")
         } else {
-            locate() ?: return ToolResult.Error("The user's location isn't available to Purple; ask which place they mean.")
+            locate().getOrElse { e ->
+                return ToolResult.Error("${e.message ?: "The user's location isn't available."} Ask which place they mean.")
+            }
         }
         val f = client.forecast(place, units, days, hours)
         return ToolResult.Ok(summary(place, f, units))

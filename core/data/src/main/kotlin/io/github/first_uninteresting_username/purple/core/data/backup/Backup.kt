@@ -188,6 +188,7 @@ object BackupCodec {
         put("retention", s.retention.name)
         put("confirmations", s.confirmations)
         put("lockScreenScope", s.lockScreenScope.name)
+        put("locationOnLockScreen", s.locationOnLockScreen)
         put("monthlyCapUsd", s.monthlyCapUsd?.let(::JsonPrimitive) ?: JsonNull)
         put("customInstructions", s.customInstructions)
         put("disabledTools", JsonArray(s.disabledTools.map(::JsonPrimitive)))
@@ -207,6 +208,7 @@ object BackupCodec {
             retention = enumOr(o.str("retention"), d.retention),
             confirmations = o.bool("confirmations") ?: d.confirmations,
             lockScreenScope = enumOr(o.str("lockScreenScope"), d.lockScreenScope),
+            locationOnLockScreen = o.bool("locationOnLockScreen") ?: d.locationOnLockScreen,
             monthlyCapUsd = (o["monthlyCapUsd"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it > 0 },
             customInstructions = o.str("customInstructions") ?: "",
             disabledTools = o.arr("disabledTools").mapNotNull { (it as? JsonPrimitive)?.content }.toSet(),

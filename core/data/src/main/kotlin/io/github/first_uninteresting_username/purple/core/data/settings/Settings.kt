@@ -31,6 +31,8 @@ data class Settings(
     val retention: Retention = Retention.Default,
     val confirmations: Boolean = true,
     val lockScreenScope: LockScreenScope = LockScreenScope.LIMITED,
+    /** get_location (and weather for "here") while the phone is locked; off = needs unlock. */
+    val locationOnLockScreen: Boolean = false,
     /** Soft monthly cap in USD across Gemini + Exa; null = off. */
     val monthlyCapUsd: Double? = null,
     val customInstructions: String = "",
@@ -64,6 +66,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val retention = stringPreferencesKey("retention")
         val confirmations = booleanPreferencesKey("confirmations")
         val lockScope = stringPreferencesKey("lock_screen_scope")
+        val lockLocation = booleanPreferencesKey("location_on_lock_screen")
         val cap = doublePreferencesKey("monthly_cap_usd")
         val custom = stringPreferencesKey("custom_instructions")
         val disabledTools = stringSetPreferencesKey("disabled_tools")
@@ -84,6 +87,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             retention = p[K.retention]?.let { v -> Retention.entries.firstOrNull { it.name == v } } ?: d.retention,
             confirmations = p[K.confirmations] ?: d.confirmations,
             lockScreenScope = p[K.lockScope]?.let { v -> LockScreenScope.entries.firstOrNull { it.name == v } } ?: d.lockScreenScope,
+            locationOnLockScreen = p[K.lockLocation] ?: d.locationOnLockScreen,
             monthlyCapUsd = p[K.cap]?.takeIf { it > 0 },
             customInstructions = p[K.custom] ?: d.customInstructions,
             disabledTools = p[K.disabledTools] ?: d.disabledTools,
@@ -103,6 +107,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         p[K.retention] = s.retention.name
         p[K.confirmations] = s.confirmations
         p[K.lockScope] = s.lockScreenScope.name
+        p[K.lockLocation] = s.locationOnLockScreen
         s.monthlyCapUsd?.let { p[K.cap] = it } ?: p.remove(K.cap)
         p[K.custom] = s.customInstructions
         p[K.disabledTools] = s.disabledTools
