@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.AnimatedVisibility
@@ -50,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
@@ -59,6 +61,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.flow.filter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -140,9 +144,6 @@ data class SheetActions(
     /** Tap the shape to interrupt the model. */
     val onTapShape: () -> Unit = {},
 )
-
-/** Number of caption lines kept visible; older lines fade upwards. */
-const val VISIBLE_CAPTIONS = 3
 
 @Composable
 fun AssistantSheet(
@@ -251,31 +252,56 @@ fun ReplyCard(card: TextCard, onDismiss: () -> Unit, modifier: Modifier = Modifi
     }
 }
 
+/**
+ * Voice mode: the whole conversation in a short scrollable strip, newest at the bottom. Older
+ * lines fade; scrolling up reads back, and the strip follows new lines again once at the end.
+ */
 @Composable
 fun Captions(lines: List<CaptionLine>, modifier: Modifier = Modifier) {
-    val visible = lines.takeLast(VISIBLE_CAPTIONS)
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        visible.forEachIndexed { i, line ->
-            val age = visible.size - 1 - i // 0 = newest
+    val scroll = rememberFollowingScroll(lines)
+    Column(
+        modifier.fillMaxWidth().heightIn(max = CAPTIONS_MAX_HEIGHT).testTag("captions").verticalScroll(scroll),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        lines.forEachIndexed { i, line ->
+            val age = lines.size - 1 - i // 0 = newest
             Text(
                 text = line.text,
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (line.speaker == Speaker.User) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 textAlign = if (line.speaker == Speaker.User) TextAlign.End else TextAlign.Start,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().alpha(1f - 0.3f * age),
+                modifier = Modifier.fillMaxWidth().alpha((1f - 0.3f * age).coerceAtLeast(0.4f)),
             )
         }
     }
 }
 
+/**
+ * Scroll state that stays at the newest line while the user is there, and leaves them alone once
+ * they've scrolled up to read back (until they scroll to the end again).
+ */
+@Composable
+private fun rememberFollowingScroll(lines: List<CaptionLine>): ScrollState {
+    val scroll = rememberScrollState()
+    var follow by remember { mutableStateOf(true) }
+    LaunchedEffect(scroll) {
+        snapshotFlow { scroll.isScrollInProgress }.filter { !it }.collect {
+            follow = scroll.value >= scroll.maxValue - FOLLOW_SLOP_PX
+        }
+    }
+    val last = lines.lastOrNull()
+    LaunchedEffect(last?.id, last?.text?.length) { if (follow) scroll.animateScrollTo(scroll.maxValue) }
+    return scroll
+}
+
+private const val FOLLOW_SLOP_PX = 24
+/** About four caption lines. */
+private val CAPTIONS_MAX_HEIGHT = 120.dp
+
 /** Text mode: the whole conversation, full lines, scrolled to the newest; text can be selected. */
 @Composable
 fun Conversation(lines: List<CaptionLine>, modifier: Modifier = Modifier) {
-    val scroll = rememberScrollState()
-    val last = lines.lastOrNull()
-    LaunchedEffect(last?.id, last?.text?.length) { scroll.animateScrollTo(scroll.maxValue) }
+    val scroll = rememberFollowingScroll(lines)
     SelectionContainer(modifier.fillMaxWidth().heightIn(max = 320.dp)) {
         Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             lines.forEach { line ->
