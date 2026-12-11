@@ -78,6 +78,19 @@ Methods Purple uses:
 | `orchestration.dispatchCommand` | `{type:"message.dispatch", createdBy:"user", creationSource:"mobile", commandId, threadId, messageId, text, attachments:[], dispatchMode:{type:"queue_after_active"}}` | `{sequence}` |
 | `orchestration.dispatchCommand` | `{type:"thread.delete", commandId, threadId}` (verify cleanup only) | `{sequence}` |
 
+Thread controls (D2f, verified 2026-12-11 with `tools/verify/t3_c_controls.py`; all need only
+`orchestration:operate` / `:read`):
+
+| Method / command | Payload | Notes |
+|---|---|---|
+| `server.getConfig` | `{}` | `providers[]`: `instanceId`, `displayName`, `enabled`, `installed`, `models[]` (`slug`, `name`, `aliases`, `isDefault`, `isLegacy`, `capabilities.optionDescriptors[]`: the effort control is a `select` with id `effort`, choices `low…max`) |
+| `runtime-request.respond` | `{requestId, decision}` (`accept`, `acceptForSession`, `acceptAlways`, `decline`, `cancel`) + optional `feedback`, or `{requestId, answers: {questionId: string \| string[]}}` | `requestId` = shell `pendingRuntimeRequest.id`; the details are the transcript's `approval_request` (`requestKind`, `prompt` = the command) / `user_input_request` (`questions[]`) item |
+| `thread.stop` | `{threadId, reason?}` | run ends `interrupted` |
+| `thread.archive` / `thread.delete` | `{threadId}` | archive sends `thread.removed` on the shell stream |
+| `thread.model-selection.set` | `{threadId, modelSelection: {instanceId, model, options: [{id, value}]}}` | options may also arrive as a legacy object |
+| `thread.runtime-mode.set` / `thread.interaction-mode.set` | `{threadId, runtimeMode}` / `{threadId, interactionMode: default\|plan}` | |
+| `launchThread` `workspaceStrategy` | `{type:"root"}` or `{type:"worktree", baseRef, branch?, startFromOrigin?}` | |
+
 `commandId`, `threadId`, `messageId`: client-made UUIDs (the server derives its own message ids).
 `queue_after_active` = the same as `t3 thread send`: a busy thread gets it as its next turn,
 nothing is interrupted.

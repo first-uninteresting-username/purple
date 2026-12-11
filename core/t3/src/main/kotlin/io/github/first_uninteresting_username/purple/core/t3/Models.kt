@@ -85,6 +85,14 @@ data class T3Thread(
     val runtimeMode: String?,
     val updatedAt: String?,
     val archived: Boolean,
+    /** The run in progress, for `run.interrupt`; null when idle. */
+    val activeRunId: String? = null,
+    /** Id of the pending approval/question ([needsAnswer]), for `runtime-request.respond`. */
+    val pendingRequestId: String? = null,
+    val branch: String? = null,
+    val worktreePath: String? = null,
+    /** Linked pull request URLs. */
+    val pullRequests: List<String> = emptyList(),
 )
 
 data class T3Shell(val sequence: Long, val projects: List<T3Project>, val threads: List<T3Thread>) {
@@ -136,6 +144,12 @@ object T3Json {
             runtimeMode = o.str("runtimeMode"),
             updatedAt = o.str("updatedAt"),
             archived = o.str("archivedAt") != null || o.str("deletedAt") != null,
+            activeRunId = o.str("activeRunId"),
+            pendingRequestId = pending?.str("id"),
+            branch = o.str("branch"),
+            worktreePath = o.str("worktreePath"),
+            pullRequests = (o.arr("pullRequests").mapNotNull { (it as? JsonObject)?.str("url") } +
+                listOfNotNull((o["linkedPullRequest"] as? JsonObject)?.str("url"), (o["branchPullRequest"] as? JsonObject)?.str("url"))).distinct(),
         )
     }
 

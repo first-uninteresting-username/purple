@@ -349,6 +349,17 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
 - Voice captions: a ~4-line scrollable strip of the whole conversation that follows new lines
   unless scrolled up (was: last 3 lines, truncated).
 
+## Decisions (T3 full control, 2026-12-11)
+
+- T3 tools (user: "make it possible to do all that"): `t3_answer` (approve/decline with feedback, or
+  answer questions in order; options matched by label), `t3_stop_thread`, `t3_archive_thread`,
+  `t3_delete_thread` (Deletes), `t3_configure_thread` (model, effort, runtime mode, plan mode),
+  `t3_list_models`; `t3_start_thread` takes model, effort, runtime mode, plan first and a new
+  worktree (base, branch, from origin); `t3_read_thread` adds branch, worktree, PRs, files changed,
+  recent messages and what a waiting thread asks; threads resolve by id too. Every change confirms.
+- Not done: unarchive (archived threads aren't in the shell), choosing a worktree that already
+  exists, listing branches, full diffs (files + line counts only), PR actions.
+
 ## Stubbed / not started (outside N1–N14)
 - Launcher shortcuts "Camera" and "Screen" (PLAN.md entry points) are not added; only "Talk".
 - Share target takes text/links only (images would need a vision path into the first turn).

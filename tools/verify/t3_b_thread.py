@@ -153,4 +153,5 @@ def main():
         log("revoked sessions:", revoke_own_sessions())
 
 
-main()
+if __name__ == "__main__":
+    main()

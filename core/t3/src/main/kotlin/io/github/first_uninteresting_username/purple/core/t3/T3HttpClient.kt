@@ -68,8 +68,11 @@ class T3HttpClient(private val http: OkHttpClient) {
         return T3Json.shell((o["snapshot"] as? JsonObject) ?: o)
     }
 
-    suspend fun messages(c: T3Credentials, threadId: String): List<T3Message> =
-        T3Json.messages(get(c.origin, "/api/orchestration/threads/${pathSegment(threadId)}/transcript", c.accessToken))
+    suspend fun messages(c: T3Credentials, threadId: String): List<T3Message> = T3Json.messages(transcript(c, threadId))
+
+    /** The raw transcript (messages, approvals, questions, checkpoints…). */
+    suspend fun transcript(c: T3Credentials, threadId: String): JsonObject =
+        get(c.origin, "/api/orchestration/threads/${pathSegment(threadId)}/transcript", c.accessToken)
 
     private suspend fun get(origin: String, path: String, bearer: String?): JsonObject {
         val b = Request.Builder().url(url(origin, path)).header(PROTOCOL_HEADER, PROTOCOL_VERSION.toString())
