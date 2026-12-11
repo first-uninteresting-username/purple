@@ -32,6 +32,40 @@ class SetupAndProfilesTest {
         customInstructions = custom, registry = registry, locked = locked, proactiveVideo = true,
     )
 
+    @Test fun `the default prompt reads as before, with no gaps where parts don't apply`() {
+        val plain = SetupBuilder.build(input()).systemInstruction
+        assertThat(plain).isEqualTo(
+            SetupBuilder.PERSONA + "\n" + SetupBuilder.replyLength(null) +
+                "\n\nNow: Thursday 10 December 2026, 09:30 (Europe/Warsaw). Device locale: pl-PL.",
+        )
+        val full = SetupBuilder.build(input(locked = true, memories = listOf("Sister is Ana"), custom = "Call me Kai.").copy(textMode = true)).systemInstruction
+        assertThat(full).isEqualTo(
+            SetupBuilder.PERSONA + "\n" + SetupBuilder.replyLength(null) +
+                "\n\nNow: Thursday 10 December 2026, 09:30 (Europe/Warsaw). Device locale: pl-PL." +
+                "\nThe phone is locked: personal tools (contacts, messages, calendar, memory, history, phone control) need the user to unlock first." +
+                "\n\n" + SetupBuilder.TEXT_MODE +
+                "\n\nThings the user asked you to remember:\n- Sister is Ana" +
+                "\n\nThe user's own instructions:\nCall me Kai.",
+        )
+    }
+
+    @Test fun `an edited prompt fills its placeholders, drops left-out parts and keeps custom instructions last`() {
+        val template = "You are Bob.\n\n{memories}\n\n{now}\n{lock_state}\n\n{unknown}"
+        val s = SetupBuilder.build(input(locked = false, memories = listOf("Sister is Ana"), custom = "Call me Kai.").copy(promptTemplate = template)).systemInstruction
+        assertThat(s).isEqualTo(
+            "You are Bob.\n\nThings the user asked you to remember:\n- Sister is Ana" +
+                "\n\nNow: Thursday 10 December 2026, 09:30 (Europe/Warsaw). Device locale: pl-PL.\n\n{unknown}" +
+                "\n\nThe user's own instructions:\nCall me Kai.",
+        )
+        assertThat(s).doesNotContain("Purple")
+        assertThat(s).doesNotContain(SetupBuilder.replyLength(null))
+    }
+
+    @Test fun `a blank edited prompt means the default`() {
+        assertThat(SetupBuilder.build(input().copy(promptTemplate = "  \n")).systemInstruction)
+            .isEqualTo(SetupBuilder.build(input()).systemInstruction)
+    }
+
     @Test fun `system instruction has persona, time, memories and custom instructions in order`() {
         val s = SetupBuilder.build(input(memories = listOf("Sister is Ana"), custom = "Call me Kai.")).systemInstruction
         assertThat(s).startsWith("You are Purple")

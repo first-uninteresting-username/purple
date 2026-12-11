@@ -191,6 +191,7 @@ object BackupCodec {
         put("locationOnLockScreen", s.locationOnLockScreen)
         put("monthlyCapUsd", s.monthlyCapUsd?.let(::JsonPrimitive) ?: JsonNull)
         put("customInstructions", s.customInstructions)
+        s.systemPrompt?.let { put("systemPrompt", it) }
         put("disabledTools", JsonArray(s.disabledTools.map(::JsonPrimitive)))
         put("earcons", s.earcons)
         put("proactiveVideoDefault", s.proactiveVideoDefault)
@@ -211,6 +212,7 @@ object BackupCodec {
             locationOnLockScreen = o.bool("locationOnLockScreen") ?: d.locationOnLockScreen,
             monthlyCapUsd = (o["monthlyCapUsd"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it > 0 },
             customInstructions = o.str("customInstructions") ?: "",
+            systemPrompt = o.str("systemPrompt")?.takeIf { it.isNotBlank() },
             disabledTools = o.arr("disabledTools").mapNotNull { (it as? JsonPrimitive)?.content }.toSet(),
             earcons = o.bool("earcons") ?: d.earcons,
             proactiveVideoDefault = o.bool("proactiveVideoDefault") ?: d.proactiveVideoDefault,

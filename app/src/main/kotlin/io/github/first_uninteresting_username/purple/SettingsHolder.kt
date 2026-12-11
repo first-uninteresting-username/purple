@@ -177,6 +177,7 @@ class SettingsHolder(
                 earcons = s.earcons, customInstructions = s.customInstructions, monthlyCapUsd = s.monthlyCapUsd, monthTotal = l.prefs.monthTotal,
             ),
             tools = toolNames.map { it to (it !in s.disabledTools) },
+            systemPrompt = s.systemPrompt,
         )
     }.combine(monthLabel) { st, m -> st.copy(prefs = st.prefs.copy(monthTotal = m)) }
         .stateIn(scope, SharingStarted.Eagerly, SettingsUiState())
@@ -221,6 +222,7 @@ class SettingsHolder(
                 }
             }
         },
+        onSystemPrompt = { text -> scope.launch { settings.update { it.copy(systemPrompt = text?.takeIf { t -> t.isNotBlank() && t != io.github.first_uninteresting_username.purple.core.live.session.SetupBuilder.DEFAULT_PROMPT }) } } },
         onToolEnabled = { name, on -> scope.launch { settings.update { it.copy(disabledTools = if (on) it.disabledTools - name else it.disabledTools + name) } } },
         onMcpToolAllowed = { id, tool, on -> scope.launch { mcp?.setToolAllowed(id, tool, on, mcpTools.value[id].orEmpty()) } },
         onExport = { pass -> pickExportFile(pass) },

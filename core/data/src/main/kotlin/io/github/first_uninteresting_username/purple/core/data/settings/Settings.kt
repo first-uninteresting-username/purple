@@ -36,6 +36,8 @@ data class Settings(
     /** Soft monthly cap in USD across Gemini + Exa; null = off. */
     val monthlyCapUsd: Double? = null,
     val customInstructions: String = "",
+    /** Edited main system prompt (Settings → Advanced); null = the built-in one. */
+    val systemPrompt: String? = null,
     val disabledTools: Set<String> = emptySet(),
     val earcons: Boolean = true,
     val proactiveVideoDefault: Boolean = false,
@@ -69,6 +71,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val lockLocation = booleanPreferencesKey("location_on_lock_screen")
         val cap = doublePreferencesKey("monthly_cap_usd")
         val custom = stringPreferencesKey("custom_instructions")
+        val systemPrompt = stringPreferencesKey("system_prompt")
         val disabledTools = stringSetPreferencesKey("disabled_tools")
         val earcons = booleanPreferencesKey("earcons")
         val proactive = booleanPreferencesKey("proactive_video_default")
@@ -90,6 +93,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             locationOnLockScreen = p[K.lockLocation] ?: d.locationOnLockScreen,
             monthlyCapUsd = p[K.cap]?.takeIf { it > 0 },
             customInstructions = p[K.custom] ?: d.customInstructions,
+            systemPrompt = p[K.systemPrompt]?.takeIf { it.isNotBlank() },
             disabledTools = p[K.disabledTools] ?: d.disabledTools,
             earcons = p[K.earcons] ?: d.earcons,
             proactiveVideoDefault = p[K.proactive] ?: d.proactiveVideoDefault,
@@ -110,6 +114,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         p[K.lockLocation] = s.locationOnLockScreen
         s.monthlyCapUsd?.let { p[K.cap] = it } ?: p.remove(K.cap)
         p[K.custom] = s.customInstructions
+        s.systemPrompt?.takeIf { it.isNotBlank() }?.let { p[K.systemPrompt] = it } ?: p.remove(K.systemPrompt)
         p[K.disabledTools] = s.disabledTools
         p[K.earcons] = s.earcons
         p[K.proactive] = s.proactiveVideoDefault
