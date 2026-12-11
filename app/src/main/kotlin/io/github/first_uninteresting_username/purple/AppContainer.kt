@@ -185,12 +185,15 @@ class AppContainer(private val context: Context) {
         }
     }
 
+    /** Held while a delegated task drives the phone (Purple's own phone tools wait). */
+    private val phoneLock = io.github.first_uninteresting_username.purple.core.tools.agent.PhoneLock()
+
     /** Global stop for phone control; reset at each session start. */
     val agentStop = AgentStop()
     private val agentTools by lazy {
         PurpleAccessibilityService.Bridge.onActing = { node -> host.controller.setActingTarget(node?.let { it.centerX to it.centerY }) }
         PurpleAccessibilityService.Bridge.onBeforeActing = { host.collapseForActing() }
-        AgentTools(PurpleAccessibilityService.Bridge, agentStop)
+        AgentTools(PurpleAccessibilityService.Bridge, agentStop, lock = phoneLock)
     }
 
     /** delegate_task: a text model (Settings → Sub-agent) runs long tasks with the session's tools. */
@@ -212,6 +215,7 @@ class AppContainer(private val context: Context) {
                     " (" + ZonedDateTime.now().zone.id + "). Device locale: " + Locale.getDefault().toLanguageTag() + "."
             },
             http,
+            phoneLock,
         )
     }
 
@@ -270,6 +274,7 @@ class AppContainer(private val context: Context) {
         if (geminiKey.isNullOrBlank()) throw SessionSetupException(ErrorReason.InvalidKey, SessionMessages.NO_GEMINI_KEY)
         agentStop.reset()
         agentTools.reset()
+        delegateTools.reset()
         t3?.close()
         t3 = keys.get(ApiKeyKind.T3_CREDENTIAL)?.let(T3Credentials::decode)
             ?.takeUnless { it.expired(System.currentTimeMillis()) }

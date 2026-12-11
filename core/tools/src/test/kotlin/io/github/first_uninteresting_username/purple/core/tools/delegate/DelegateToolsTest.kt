@@ -8,6 +8,7 @@ import io.github.first_uninteresting_username.purple.core.tools.ToolResponse
 import io.github.first_uninteresting_username.purple.core.tools.ToolResult
 import io.github.first_uninteresting_username.purple.core.tools.ToolSchema
 import io.github.first_uninteresting_username.purple.core.tools.ToolSpec
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -169,6 +170,56 @@ class DelegateToolsTest {
         val t = DelegateTools(host(AgentApi.Anthropic), OkHttpClient()).delegate
         assertThat(t.spec.behavior).isEqualTo(ToolBehavior.NonBlocking)
         assertThat((t.invoke(JsonObject(emptyMap())) as ToolResult.Error).message).contains("task")
+    }
+
+    /** A host whose tool calls wait at [gate] (the helper is mid-task). */
+    private class SlowHost(endpoint: AgentEndpoint) : DelegateHost {
+        val ep = endpoint
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        override suspend fun endpoint() = ep
+        override fun tools() = listOf("read_screen", "tap").map { n ->
+            ToolSpec(n, n, ToolSchema.obj(emptyMap()), ToolBehavior.Blocking, SideEffect.None, lockScreenAllowed = false)
+        }
+        override suspend fun run(call: ToolCall): ToolResponse {
+            // Calls made by the helper carry the HelperCall marker (they may use the held phone).
+            check(kotlin.coroutines.coroutineContext[io.github.first_uninteresting_username.purple.core.tools.agent.HelperCall] != null)
+            entered.complete(Unit)
+            gate.await()
+            return ToolResponse(call.id, call.name, buildJsonObject { put("done", "tapped") }, null)
+        }
+    }
+
+    @Test fun `check_task shows progress, cancel_task stops it, one task at a time, the phone is held meanwhile`() = kotlinx.coroutines.runBlocking {
+        val lock = io.github.first_uninteresting_username.purple.core.tools.agent.PhoneLock()
+        val h = SlowHost(AgentEndpoint(AgentApi.Anthropic, server.url("/v1").toString(), "m", ""))
+        val tools = DelegateTools(h, OkHttpClient(), lock)
+        assertThat((tools.checkTask.invoke(JsonObject(emptyMap())) as ToolResult.Ok).value["status"]!!.jsonPrimitive.content).isEqualTo("no task")
+        server.enqueue(json("""{"content":[{"type":"text","text":"Opening Settings."},{"type":"tool_use","id":"t1","name":"tap","input":{}}]}"""))
+        val result = async { tools.delegate.invoke(args("task" to "turn on dark theme")) }
+        h.entered.await()
+        val check = (tools.checkTask.invoke(JsonObject(emptyMap())) as ToolResult.Ok).value
+        assertThat(check["status"]!!.jsonPrimitive.content).isEqualTo("running")
+        assertThat(check["helper_said"]!!.jsonPrimitive.content).isEqualTo("Opening Settings.")
+        assertThat(lock.heldFor).isEqualTo("turn on dark theme")
+        assertThat(lock.refusal()).contains("check_task")
+        assertThat((tools.delegate.invoke(args("task" to "another")) as ToolResult.Error).message).contains("still working")
+        tools.cancelTask.invoke(JsonObject(emptyMap())) as ToolResult.Ok
+        val r = result.await() as ToolResult.Ok
+        assertThat(r.value["status"]!!.jsonPrimitive.content).isEqualTo("cancelled")
+        assertThat(r.value["report"]!!.jsonPrimitive.content).isEqualTo("Opening Settings.")
+        assertThat(lock.heldFor).isNull()
+        assertThat((tools.checkTask.invoke(JsonObject(emptyMap())) as ToolResult.Ok).value["status"]!!.jsonPrimitive.content).isEqualTo("cancelled")
+        assertThat((tools.cancelTask.invoke(JsonObject(emptyMap())) as ToolResult.Error).message).contains("No task")
+    }
+
+    @Test fun `a task without phone tools doesn't hold the phone`() = runTest {
+        val lock = io.github.first_uninteresting_username.purple.core.tools.agent.PhoneLock()
+        val h = host(AgentApi.OpenAiChat, tools = listOf("search"))
+        server.enqueue(json("""{"choices":[{"message":{"role":"assistant","content":"Found it."}}]}"""))
+        DelegateTools(h, OkHttpClient(), lock).delegate.invoke(args("task" to "look it up"))
+        assertThat(lock.heldFor).isNull()
+        assertThat(requestJson()["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content).doesNotContain("Phone control")
     }
 
     @Test fun `endpoint urls default per API`() {

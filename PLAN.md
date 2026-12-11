@@ -216,7 +216,13 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   session's dispatcher: same lock rules, confirmations, presence, history, Stop. Screenshots go
   to the helper as images (Chat Completions: a user message after the tool results; Responses:
   inside function_call_output; Anthropic: inside tool_result). At most 60 model turns; the
-  report says done / stopped / out of steps / failed, with the last steps. Plain HTTPS, no SDK.
+  report says done / stopped / cancelled / out of steps / failed, with the last steps. Plain
+  HTTPS, no SDK. One task at a time. Live can follow it (user, 2026-12-11): `check_task` (status,
+  steps so far, last steps, what the helper said last; Live pulls it, e.g. when the user asks, so
+  progress doesn't pile up in its context) and `cancel_task` (the report still comes back, as
+  cancelled). While a task with phone-control tools runs it holds the phone: Live's own
+  phone-control calls are refused ("the helper is using the phone"), so the two never tap over
+  each other; the helper's calls are marked by a coroutine-context element.
 - Phone control by sight (2026-12-10): for apps with little accessibility info (games, maps,
   canvases), `look_at_screen` sends a screenshot of the app window and `tap` / `tap_confirmed` /
   `swipe` take x, y from 0 to 1000 across it. `read_screen` hints at this when the tree is sparse.

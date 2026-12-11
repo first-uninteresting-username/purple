@@ -86,6 +86,8 @@ class AgentTools(
     private val control: PhoneControl,
     private val stop: AgentStop,
     private val settle: Settle = Settle(),
+    /** Held while a delegated task drives the phone: Purple's own calls are refused meanwhile. */
+    private val lock: PhoneLock = PhoneLock(),
 ) {
     private fun spec(name: String, description: String, params: JsonObject, sideEffect: SideEffect = SideEffect.None, confirm: ((JsonObject) -> String)? = null) = ToolSpec(
         name = name, description = description, parameters = params, behavior = ToolBehavior.Blocking,
@@ -296,6 +298,7 @@ class AgentTools(
         lastError = when {
             stop.stopped -> ToolResult.Error("The user stopped phone control for this conversation. Don't try again; tell them it's stopped.")
             !control.available -> ToolResult.Error("Phone control is off. The user can turn on Purple's accessibility service in Purple's settings.")
+            lock.refusal() != null -> ToolResult.Error(lock.refusal()!!)
             else -> {
                 control.beforeActing()
                 return true

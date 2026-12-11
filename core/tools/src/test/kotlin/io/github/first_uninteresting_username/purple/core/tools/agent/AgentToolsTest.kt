@@ -313,6 +313,18 @@ class AgentToolsTest {
         assertThat(tools.readScreen.invoke(JsonObject(emptyMap())).ok()["hint"]).isNull()
     }
 
+    @Test fun `while a delegated task holds the phone, only the helper's calls get through`() = runTest {
+        val lock = PhoneLock()
+        val tools = AgentTools(fake, stop, settle = Settle.Immediate, lock = lock)
+        lock.hold("turn on dark theme")
+        assertThat(tools.tap.invoke(args("id" to "2")).err()).contains("helper is using the phone")
+        assertThat(fake.log).isEmpty()
+        kotlinx.coroutines.withContext(HelperCall()) { tools.tap.invoke(args("id" to "2")).ok() }
+        assertThat(fake.log).contains("tap:2")
+        lock.release()
+        tools.readScreen.invoke(JsonObject(emptyMap())).ok()
+    }
+
     @Test fun `reset starts ids again for a new conversation`() = runTest {
         fake.snap = chat("Ana")
         tools.readScreen.invoke(JsonObject(emptyMap()))

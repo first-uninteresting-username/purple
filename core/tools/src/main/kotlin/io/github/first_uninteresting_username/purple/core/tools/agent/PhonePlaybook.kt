@@ -21,5 +21,5 @@ Phone control (read_screen, tap, type_text and the rest):
 """.trim()
 
     /** Only for the voice model, when delegate_task is on. */
-    const val DELEGATE = "- For phone tasks that need more than a few steps, hand them to delegate_task with everything it needs to know, tell the user you're on it, and keep talking while it works."
+    const val DELEGATE = "- For phone tasks that need more than a few steps, hand them to delegate_task with everything it needs to know, tell the user you're on it, and keep talking while it works. Your phone tools wait while it uses the phone; check_task tells you how it's going (use it when the user asks), cancel_task stops it."
 }
