@@ -3,6 +3,10 @@ package io.github.first_uninteresting_username.purple.feature.sheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -112,11 +116,13 @@ class SheetUiTest {
         assertThat(events).containsExactly("retry")
     }
 
-    @Test fun `only the last three caption lines are shown`() {
-        show(SheetUiState(Presence.Speaking, captions = (1..5).map { CaptionLine(it.toLong(), Speaker.Model, "line $it") }))
-        compose.onNodeWithText("line 5").assertIsDisplayed()
-        compose.onNodeWithText("line 3").assertIsDisplayed()
-        compose.onNodeWithText("line 2").assertDoesNotExist()
+    @Test fun `voice captions start at the newest line and scroll back to earlier ones`() {
+        show(SheetUiState(Presence.Speaking, captions = (1..12).map { CaptionLine(it.toLong(), Speaker.Model, "line $it") }))
+        compose.onNodeWithText("line 12").assertIsDisplayed()
+        compose.onNodeWithText("line 1").assertIsNotDisplayed()
+        repeat(4) { compose.onNodeWithTag("captions").performTouchInput { swipeDown() } }
+        compose.onNodeWithText("line 1").assertIsDisplayed()
+        compose.onNodeWithText("line 12").assertIsNotDisplayed()
     }
 
     @Test fun `source card opens its url and the shape interrupts`() {
