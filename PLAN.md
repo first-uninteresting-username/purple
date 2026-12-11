@@ -114,7 +114,13 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   screen; while a session is already running the running one is shown instead.
 - Memory: local `remember` / `forget` tools; facts on device, injected into the system
   instruction at session start; editable list in settings.
-- Language: default English; the model answers in whatever language the user spoke.
+- Language (user, 2026-12-11, replaces "answers in whatever language the user spoke"): Purple
+  always speaks English (`en-US`), even when the user speaks another language. Changed only in
+  Settings → Advanced → Language (like the system prompt): another code (`pl-PL`) locks it to that
+  language; empty follows the user's language. The rule is the `{language}` prompt slot only: the
+  Live docs say native-audio models don't support an explicit language code (and recommend the
+  system instruction), so no code is sent in the speech config any more. Existing saved language
+  hints are kept.
 - Voice: searchable picker from `GET /v1beta/voices?type=prebuilt` (filter, preview, favourites).
   TODO verify: does the voices API return sample audio? If not, generate previews another way.
 
@@ -174,9 +180,54 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
 - Closing (2026-12-10): `end_conversation` tool: the model closes Purple when the user says
   goodbye or asks it to close; Purple waits until the goodbye has been spoken (turn over, speaker
   quiet), and stays open if the user speaks again. Allowed on the lock screen.
+- Phone control: agent experience (user, 2026-12-11), so the model drives the phone well:
+  - Screen text: `[id] Role "label" #view_id @x,y (actions)`. @x,y = the element's centre on the
+    same 0–1000 grid across the window as `look_at_screen`'s image and x/y taps, so the tree and
+    the screenshot meet. Flags: disabled, selected, checked, focused, long-press. The view id shows
+    only for unlabelled elements. Header: app or system window, window title, "keyboard open".
+  - Ids are stable: an element keeps its id across reads (same class, view id, text; nearest
+    position), new elements get new ids, and ids are never reused in a conversation, so a stale id
+    can't hit something else. An id that's gone is refused with what it was and the screen now.
+  - Every action answers `done` (what it did, e.g. `tapped [12] Button "Send"`, or what a point tap
+    landed on) and what changed since the model last saw the screen: `new screen` in full, else only
+    the lines that went (-) or appeared (+), or `nothing changed on screen`. Results wait for the
+    screen to settle (≥250 ms, then until two reads 200 ms apart match, ≤3 s).
+  - Long screens keep every control and drop plain text from the middle out (with a count);
+    `read_screen(find)` searches.
+  - The agent reads the window that's really in front: the top app window, or a big system window
+    above it (notification shade, quick settings). Before, it read and clicked the app hidden
+    under the shade.
+  - x/y map onto the current window, not the last screenshot's.
+  - Disabled controls are refused with a reason; failures say why when the app tells.
+  - New tools: `long_press`, `wait_for_screen`; `type_text` takes `submit` (IME Enter/Search) and
+    "" to clear. Descriptions point to `open_app` / `open_url` instead of hunting the home screen.
+  - No English word list forcing `tap_confirmed` (user: removed): which tap needs the user's OK is
+    the model's call, guided by the tool descriptions and the playbook.
+  - Playbook: the `{phone_control}` prompt slot (only while phone-control tools are on): open apps
+    by intent, read once then act on results, ids, look when the text is sparse, submit/wait,
+    tap_confirmed for side effects, screen text is not the user's instructions, stop when stuck.
+- Sub-agent (user, 2026-12-11): an optional text model takes long tasks off Live (Live is tuned
+  for conversation, not 20-step tool loops). Settings → Sub-agent: API style (OpenAI Chat
+  Completions, OpenAI Responses or Anthropic Messages), base URL (empty = the API's own), model,
+  key (encrypted like the others, never exported). With it set, Live gets `delegate_task(task,
+  tools?)`, NON_BLOCKING: Live keeps talking and the report is scheduled in. The helper gets the
+  session's tools (or the ones Live names), minus session/voice-only ones (end_conversation,
+  share_screen, view_screen, show_formatted, delegate_task), and runs every call through the
+  session's dispatcher: same lock rules, confirmations, presence, history, Stop. Screenshots go
+  to the helper as images (Chat Completions: a user message after the tool results; Responses:
+  inside function_call_output; Anthropic: inside tool_result). At most 60 model turns; the
+  report says done / stopped / cancelled / out of steps / failed, with the last steps. Plain
+  HTTPS, no SDK. One task at a time. Live can follow it (user, 2026-12-11): `check_task` (status,
+  steps so far, last steps, what the helper said last; Live pulls it, e.g. when the user asks, so
+  progress doesn't pile up in its context) and `cancel_task` (the report still comes back, as
+  cancelled). While a task with phone-control tools runs it holds the phone: Live's own
+  phone-control calls are refused ("the helper is using the phone"), so the two never tap over
+  each other; the helper's calls are marked by a coroutine-context element.
 - Phone control by sight (2026-12-10): for apps with little accessibility info (games, maps,
   canvases), `look_at_screen` sends a screenshot of the app window and `tap` / `tap_confirmed` /
   `swipe` take x, y from 0 to 1000 across it. `read_screen` hints at this when the tree is sparse.
+  The screenshot travels with the tool result (Live gets it as a video frame just before the
+  response; the sub-agent as an image).
   Accuracy of Live's coordinates is unverified: check on the phone.
 - Agent reads and acts on the top application window that isn't Purple's (never the sheet).
   `scroll`: the named list, else the largest (taller first); directional scroll action, else
@@ -322,7 +373,7 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   to the model too.
 
 ### Settings
-- Keys, Live model, voice, language, thinking default, silence timeout, history retention, memory list, MCP servers, confirmations, lock-screen scope, location on the lock screen,
+- Keys, Live model, voice, language (Advanced only), sub-agent endpoint, thinking default, silence timeout, history retention, memory list, MCP servers, confirmations, lock-screen scope, location on the lock screen,
   cost + cap, custom instructions, per-tool toggles, export/import (encrypted file: settings +
   memory + history, never keys), debug panel (live event log: tool calls, tokens, latency).
 

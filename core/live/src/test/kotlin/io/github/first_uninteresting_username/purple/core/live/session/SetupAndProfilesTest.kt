@@ -35,12 +35,12 @@ class SetupAndProfilesTest {
     @Test fun `the default prompt reads as before, with no gaps where parts don't apply`() {
         val plain = SetupBuilder.build(input()).systemInstruction
         assertThat(plain).isEqualTo(
-            SetupBuilder.PERSONA + "\n" + SetupBuilder.replyLength(null) +
+            SetupBuilder.PERSONA + "\n" + SetupBuilder.languageRule(null) + "\n" + SetupBuilder.replyLength(null) +
                 "\n\nNow: Thursday 10 December 2026, 09:30 (Europe/Warsaw). Device locale: pl-PL.",
         )
         val full = SetupBuilder.build(input(locked = true, memories = listOf("Sister is Ana"), custom = "Call me Kai.").copy(textMode = true)).systemInstruction
         assertThat(full).isEqualTo(
-            SetupBuilder.PERSONA + "\n" + SetupBuilder.replyLength(null) +
+            SetupBuilder.PERSONA + "\n" + SetupBuilder.languageRule(null) + "\n" + SetupBuilder.replyLength(null) +
                 "\n\nNow: Thursday 10 December 2026, 09:30 (Europe/Warsaw). Device locale: pl-PL." +
                 "\nThe phone is locked: personal tools (contacts, messages, calendar, memory, history, phone control) ask the user to unlock first." +
                 "\n\n" + SetupBuilder.TEXT_MODE +
@@ -59,6 +59,27 @@ class SetupAndProfilesTest {
         )
         assertThat(s).doesNotContain("Purple")
         assertThat(s).doesNotContain(SetupBuilder.replyLength(null))
+    }
+
+    @Test fun `English by default, any language from the setting, blank follows the user`() {
+        val en = SetupBuilder.build(input().copy(languageCode = "en-US"))
+        assertThat(en.systemInstruction).contains("Always speak and reply in English, even when the user speaks or writes another language")
+        assertThat(en.languageCode).isNull() // native-audio models reject a language code; the prompt does it
+        assertThat(SetupBuilder.languageRule("pl-PL")).contains("Always speak and reply in Polish")
+        assertThat(SetupBuilder.languageRule("")).isEqualTo("Reply in the language the user speaks.")
+        assertThat(SetupBuilder.PERSONA).doesNotContain("language")
+    }
+
+    @Test fun `phone control guide only while its tools are on, delegate line only with delegate_task`() {
+        assertThat(SetupBuilder.build(input()).systemInstruction).doesNotContain("Phone control")
+        val phone = ToolRegistry(listOf(tool("read_screen", lock = false), tool("tap", lock = false)))
+        val withPhone = SetupBuilder.build(input().copy(registry = phone)).systemInstruction
+        assertThat(withPhone).contains(io.github.first_uninteresting_username.purple.core.tools.agent.PhonePlaybook.TEXT)
+        assertThat(withPhone).doesNotContain("delegate_task")
+        val withHelper = ToolRegistry(listOf(tool("read_screen", lock = false), tool("delegate_task", lock = true)))
+        assertThat(SetupBuilder.build(input().copy(registry = withHelper)).systemInstruction).contains("hand them to delegate_task")
+        val off = phone.withEnabled(mapOf("read_screen" to false))
+        assertThat(SetupBuilder.build(input().copy(registry = off)).systemInstruction).doesNotContain("Phone control")
     }
 
     @Test fun `a blank edited prompt means the default`() {

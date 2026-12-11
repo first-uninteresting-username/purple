@@ -46,15 +46,25 @@ class PurpleAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * The app the user is looking at: the top application window that isn't Purple's own (the
-     * assistant sheet is a window of this package and must never be read, tapped or captured).
+     * The window the user is looking at, never Purple's own (the assistant sheet is a window of this
+     * package and must never be read, tapped or captured): the top application window, or a big
+     * system window above it (notification shade, quick settings), so the agent reads and acts on
+     * what's really in front, not on an app hidden under the shade.
      */
-    private fun appWindow(): AccessibilityWindowInfo? = windows
-        .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.root?.packageName?.toString() != packageName }
-        .maxByOrNull { it.layer }
+    private fun frontWindow(): AccessibilityWindowInfo? {
+        val others = windows.filter { it.root?.packageName?.toString() != packageName }
+        val app = others.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.maxByOrNull { it.layer }
+        val dm = resources.displayMetrics
+        val screen = dm.widthPixels.toLong() * dm.heightPixels
+        val system = others.filter { w ->
+            w.type == AccessibilityWindowInfo.TYPE_SYSTEM && (app == null || w.layer > app.layer) &&
+                Rect().also(w::getBoundsInScreen).let { it.width().toLong() * it.height() } * 3 >= screen
+        }.maxByOrNull { it.layer }
+        return system ?: app
+    }
 
-    private fun appRoot(): AccessibilityNodeInfo? =
-        appWindow()?.root ?: rootInActiveWindow?.takeIf { it.packageName?.toString() != packageName }
+    /** Kept for screen sharing: the window in front. */
+    private fun appWindow(): AccessibilityWindowInfo? = frontWindow()
 
     /** Screenshot of the app window only (API 34): Purple's sheet and overlay aren't in it. */
     internal suspend fun captureAppWindow(): Pair<Bitmap, Rect>? {
@@ -140,11 +150,12 @@ class PurpleAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Node infos of the last snapshot by id, so tools act on exactly what the model saw. */
+    /** Node infos of the last snapshot by handle ([UiNode.handle]), so tools act on what was read. */
     private var lastNodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
 
     internal fun snapshot(): UiSnapshot? {
-        val root = appRoot() ?: return null
+        val window = frontWindow()
+        val root = window?.root ?: rootInActiveWindow?.takeIf { it.packageName?.toString() != packageName } ?: return null
         val nodes = HashMap<Int, AccessibilityNodeInfo>()
         var next = 1
         fun convert(n: AccessibilityNodeInfo, depth: Int): UiNode? {
@@ -158,18 +169,49 @@ class PurpleAccessibilityService : AccessibilityService() {
                 description = n.contentDescription?.toString()?.takeIf { it.isNotBlank() }, hint = n.hintText?.toString(),
                 clickable = n.isClickable, editable = n.isEditable, scrollable = n.isScrollable,
                 checked = if (n.isCheckable) n.isChecked else null, focused = n.isFocused,
+                enabled = n.isEnabled, selected = n.isSelected, longClickable = n.isLongClickable,
+                viewId = n.viewIdResourceName?.substringAfter(":id/")?.takeIf { it.isNotBlank() },
                 bounds = intArrayOf(r.left, r.top, r.right, r.bottom), children = children,
             )
         }
         val tree = convert(root, 0) ?: return null
         lastNodes = nodes
-        return UiSnapshot(root.packageName?.toString(), tree)
+        val bounds = window?.let { w -> Rect().also(w::getBoundsInScreen) }
+        return UiSnapshot(
+            packageName = root.packageName?.toString(),
+            root = tree,
+            window = bounds?.let { intArrayOf(it.left, it.top, it.right, it.bottom) },
+            title = window?.title?.toString(),
+            keyboard = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD },
+            system = window?.type == AccessibilityWindowInfo.TYPE_SYSTEM,
+        )
     }
 
+    /** The node as it is now (null if it's gone from the screen). */
+    private fun live(node: UiNode): AccessibilityNodeInfo? = lastNodes[node.handle]?.takeIf { it.refresh() && it.isVisibleToUser }
+
     internal suspend fun tap(node: UiNode): Boolean {
-        val info = lastNodes[node.id]
-        if (info != null && clickableAncestor(info)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true
-        return tapAt(node.centerX, node.centerY)
+        val info = live(node) ?: return false
+        if (clickableAncestor(info)?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true
+        // No click action (or the app ignored it): a real tap where the element is now.
+        val r = Rect().also(info::getBoundsInScreen)
+        return !r.isEmpty && tapAt(r.centerX(), r.centerY())
+    }
+
+    internal suspend fun longPress(node: UiNode): Boolean {
+        val info = live(node) ?: return false
+        var cur: AccessibilityNodeInfo? = info
+        while (cur != null && !cur.isLongClickable) cur = cur.parent
+        if (cur?.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK) == true) return true
+        val r = Rect().also(info::getBoundsInScreen)
+        return !r.isEmpty && swipe(r.centerX(), r.centerY(), r.centerX(), r.centerY(), 700)
+    }
+
+    /** The keyboard's Enter / Search key for this field (API 30 IME action). */
+    internal fun submit(node: UiNode): Boolean {
+        val info = live(node) ?: return false
+        val ime = AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
+        return info.actionList.any { it.id == ime } && info.performAction(ime)
     }
 
     internal suspend fun tapAt(x: Int, y: Int): Boolean =
@@ -190,7 +232,7 @@ class PurpleAccessibilityService : AccessibilityService() {
      * it is pasted instead: select all, then paste from the clipboard.
      */
     internal suspend fun type(node: UiNode, text: String): Boolean {
-        val info = lastNodes[node.id] ?: return false
+        val info = live(node) ?: return false
         info.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         if (info.refresh() && !info.isFocused) info.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
@@ -223,7 +265,7 @@ class PurpleAccessibilityService : AccessibilityService() {
 
     /** Directional scroll when the list offers it (down/up), else forward/backward. */
     internal fun scroll(node: UiNode, forward: Boolean): Boolean {
-        val target = lastNodes[node.id] ?: return false
+        val target = live(node) ?: return false
         val directional = if (forward) AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN else AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP
         if (target.actionList.any { it.id == directional.id } && target.performAction(directional.id)) return true
         val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
@@ -272,6 +314,9 @@ class PurpleAccessibilityService : AccessibilityService() {
         override suspend fun snapshot() = withContext(Dispatchers.Main) { service?.snapshot() }
         override suspend fun tap(node: UiNode) = withContext(Dispatchers.Main) { service?.tap(node) ?: false }
         override suspend fun tapAt(x: Int, y: Int) = withContext(Dispatchers.Main) { service?.tapAt(x, y) ?: false }
+        override suspend fun longPress(node: UiNode) = withContext(Dispatchers.Main) { service?.longPress(node) ?: false }
+        override suspend fun longPressAt(x: Int, y: Int) = withContext(Dispatchers.Main) { service?.swipe(x, y, x, y, 700) ?: false }
+        override suspend fun submit(node: UiNode) = withContext(Dispatchers.Main) { service?.submit(node) ?: false }
         override suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long) =
             withContext(Dispatchers.Main) { service?.swipe(x1, y1, x2, y2, durationMs) ?: false }
         override suspend fun type(node: UiNode, text: String) = withContext(Dispatchers.Main) { service?.type(node, text) ?: false }

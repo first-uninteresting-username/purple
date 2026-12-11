@@ -449,6 +449,23 @@ N10 session controller · N11 assistant shell · N12 settings · N13 debug APK i
   conversations (many turns) still connect. Try Continue while a session is already running
   (the running one is shown).
 
+### Agent experience + sub-agent (feat/agent-experience, 2026-12-11)
+- Language: a fresh install (or a phone that never saved a language) speaks English even when
+  you speak Polish to it; Settings → Advanced → Language `pl-PL` makes it speak Polish; empty
+  follows you. The language field is gone from "Conversation".
+- Phone control: "open Signal and read me the last message from Ana" (open_app, not the home
+  screen); in a long chat, ask it to tap a message after a new one arrived (the right one gets
+  tapped). Pull down the shade and ask "what notifications do I have on screen" via read_screen:
+  it must read the shade, not the app under it. Search in an app with no search button (type with
+  submit). A greyed-out button: it says it's disabled instead of tapping. Check `@x,y` taps land
+  where read_screen says (x/y accuracy on the real phone is still unverified).
+- Sub-agent: Settings → Sub-agent → pick an API, model, key. Ask Purple for a long phone task
+  ("in Settings, turn on dark theme and set the screen timeout to 2 minutes"): it says it's on it,
+  keeps talking, the presence acts while the helper works, and the report comes back. Taps the
+  helper marks tap_confirmed still show the confirm chip; Stop phone control stops the helper.
+  Try each API style once (Chat Completions, Responses, Anthropic); a wrong key reports the
+  API's error.
+
 ## Questions for the user
 - None open. (Location and formatted-text questions answered 2026-12-11, see B8, B9.)
 

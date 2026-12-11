@@ -23,8 +23,11 @@ data class Settings(
     val liveModel: String = "gemini-4-live",
     val voice: String? = null,
     val favouriteVoices: Set<String> = emptySet(),
-    /** BCP-47 hint; null = default English, the model answers in the language spoken. */
-    val language: String? = null,
+    /**
+     * The language Purple speaks (BCP-47), English by default (user, 2026-12-11): the model always
+     * replies in it. "" = reply in the language the user speaks. Changed only under Advanced.
+     */
+    val language: String = DEFAULT_LANGUAGE,
     val thinkingDefault: ThinkingDefault = ThinkingDefault.MINIMAL,
     /** Seconds of silence before the session ends; null = never. 5–60. */
     val silenceTimeoutSec: Int? = 10,
@@ -44,7 +47,16 @@ data class Settings(
     val earcons: Boolean = true,
     val proactiveVideoDefault: Boolean = false,
     val onboardingDone: Boolean = false,
+    /** Sub-agent endpoint for delegate_task (PLAN.md "Sub-agent"); null api = off. Key in the key store. */
+    val agentApi: String? = null,
+    /** "" = the API's own base URL. */
+    val agentBaseUrl: String = "",
+    val agentModel: String = "",
 ) {
+    companion object {
+        const val DEFAULT_LANGUAGE = "en-US"
+    }
+
     init {
         silenceTimeoutSec?.let { require(it in 5..60) { "silence timeout must be 5–60 s or never" } }
         monthlyCapUsd?.let { require(it > 0) { "cap must be positive" } }
@@ -79,6 +91,9 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val earcons = booleanPreferencesKey("earcons")
         val proactive = booleanPreferencesKey("proactive_video_default")
         val onboarding = booleanPreferencesKey("onboarding_done")
+        val agentApi = stringPreferencesKey("agent_api")
+        val agentBaseUrl = stringPreferencesKey("agent_base_url")
+        val agentModel = stringPreferencesKey("agent_model")
     }
 
     private fun read(p: Preferences): Settings {
@@ -87,7 +102,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             liveModel = p[K.model] ?: d.liveModel,
             voice = p[K.voice],
             favouriteVoices = p[K.favVoices] ?: d.favouriteVoices,
-            language = p[K.language],
+            language = p[K.language] ?: d.language,
             thinkingDefault = p[K.thinking]?.let { v -> ThinkingDefault.entries.firstOrNull { it.name == v } } ?: d.thinkingDefault,
             silenceTimeoutSec = when (val s = p[K.silence]) { null -> d.silenceTimeoutSec; 0 -> null; else -> s.coerceIn(5, 60) },
             retention = p[K.retention]?.let { v -> Retention.entries.firstOrNull { it.name == v } } ?: d.retention,
@@ -102,6 +117,9 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             earcons = p[K.earcons] ?: d.earcons,
             proactiveVideoDefault = p[K.proactive] ?: d.proactiveVideoDefault,
             onboardingDone = p[K.onboarding] ?: d.onboardingDone,
+            agentApi = p[K.agentApi]?.takeIf { it.isNotBlank() },
+            agentBaseUrl = p[K.agentBaseUrl] ?: d.agentBaseUrl,
+            agentModel = p[K.agentModel] ?: d.agentModel,
         )
     }
 
@@ -109,7 +127,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         p[K.model] = s.liveModel
         s.voice?.let { p[K.voice] = it } ?: p.remove(K.voice)
         p[K.favVoices] = s.favouriteVoices
-        s.language?.let { p[K.language] = it } ?: p.remove(K.language)
+        p[K.language] = s.language.trim()
         p[K.thinking] = s.thinkingDefault.name
         p[K.silence] = s.silenceTimeoutSec ?: 0
         p[K.retention] = s.retention.name
@@ -124,5 +142,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         p[K.earcons] = s.earcons
         p[K.proactive] = s.proactiveVideoDefault
         p[K.onboarding] = s.onboardingDone
+        s.agentApi?.let { p[K.agentApi] = it } ?: p.remove(K.agentApi)
+        p[K.agentBaseUrl] = s.agentBaseUrl.trim()
+        p[K.agentModel] = s.agentModel.trim()
     }
 }
