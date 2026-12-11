@@ -33,6 +33,8 @@ data class Settings(
     val lockScreenScope: LockScreenScope = LockScreenScope.LIMITED,
     /** get_location (and weather for "here") while the phone is locked; off = needs unlock. */
     val locationOnLockScreen: Boolean = false,
+    /** Screen sharing through Android's screen-share prompt (MediaProjection) even when phone control could capture without it. */
+    val screenShareWithPrompt: Boolean = false,
     /** Soft monthly cap in USD across Gemini + Exa; null = off. */
     val monthlyCapUsd: Double? = null,
     val customInstructions: String = "",
@@ -69,6 +71,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val confirmations = booleanPreferencesKey("confirmations")
         val lockScope = stringPreferencesKey("lock_screen_scope")
         val lockLocation = booleanPreferencesKey("location_on_lock_screen")
+        val sharePrompt = booleanPreferencesKey("screen_share_with_prompt")
         val cap = doublePreferencesKey("monthly_cap_usd")
         val custom = stringPreferencesKey("custom_instructions")
         val systemPrompt = stringPreferencesKey("system_prompt")
@@ -91,6 +94,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             confirmations = p[K.confirmations] ?: d.confirmations,
             lockScreenScope = p[K.lockScope]?.let { v -> LockScreenScope.entries.firstOrNull { it.name == v } } ?: d.lockScreenScope,
             locationOnLockScreen = p[K.lockLocation] ?: d.locationOnLockScreen,
+            screenShareWithPrompt = p[K.sharePrompt] ?: d.screenShareWithPrompt,
             monthlyCapUsd = p[K.cap]?.takeIf { it > 0 },
             customInstructions = p[K.custom] ?: d.customInstructions,
             systemPrompt = p[K.systemPrompt]?.takeIf { it.isNotBlank() },
@@ -112,6 +116,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         p[K.confirmations] = s.confirmations
         p[K.lockScope] = s.lockScreenScope.name
         p[K.lockLocation] = s.locationOnLockScreen
+        p[K.sharePrompt] = s.screenShareWithPrompt
         s.monthlyCapUsd?.let { p[K.cap] = it } ?: p.remove(K.cap)
         p[K.custom] = s.customInstructions
         s.systemPrompt?.takeIf { it.isNotBlank() }?.let { p[K.systemPrompt] = it } ?: p.remove(K.systemPrompt)

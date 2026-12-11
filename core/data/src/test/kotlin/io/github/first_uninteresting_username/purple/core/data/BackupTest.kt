@@ -56,7 +56,7 @@ class BackupTest {
     @Test fun `round trip through the encrypted file, never with keys or thumbnails`() = runTest {
         seed()
         val settings = SettingsRepository(PreferenceDataStoreFactory.create(scope = CoroutineScope(backgroundScope.coroutineContext)) { File(tmp.root, "s.preferences_pb") })
-        settings.update { it.copy(voice = "kore", retention = Retention.Days30, monthlyCapUsd = 5.0, silenceTimeoutSec = null, locationOnLockScreen = true) }
+        settings.update { it.copy(voice = "kore", retention = Retention.Days30, monthlyCapUsd = 5.0, silenceTimeoutSec = null, locationOnLockScreen = true, screenShareWithPrompt = true) }
         val service = BackupService(db.conversations(), db.memories(), settings)
         val file = BackupCodec.encrypt(service.collect(), "correct horse".toCharArray(), iterations = 1000)
         assertThat(String(file.copyOfRange(0, 8))).isEqualTo("PURPLEB1")
@@ -68,6 +68,7 @@ class BackupTest {
         assertThat(back.settings.monthlyCapUsd).isEqualTo(5.0)
         assertThat(back.settings.silenceTimeoutSec).isNull()
         assertThat(back.settings.locationOnLockScreen).isTrue()
+        assertThat(back.settings.screenShareWithPrompt).isTrue()
         assertThat(back.memories.map { it.text }).containsExactly("Prefers metric units")
         val c = back.conversations.single()
         assertThat(c.turns.map { it.text }).containsExactly("Weather?", "Sunny.").inOrder()

@@ -145,9 +145,11 @@ class AssistantHost(private val context: Context, private val container: AppCont
         }
         if (!controller.state.value.phase.isLive) return "No conversation is running."
         if (shareJob?.isActive == true) return null
-        // With the accessibility service, the first frame must come through before sharing counts as
-        // on; if the service can't capture at all, fall back to MediaProjection (asks the user).
-        val first = if (PurpleAccessibilityService.Bridge.available) PurpleAccessibilityService.Bridge.captureForSharing() else null
+        // Android's prompt (MediaProjection) when the user chose it in settings. Otherwise, with the
+        // accessibility service, the first frame must come through before sharing counts as on; if
+        // the service can't capture at all, the prompt is the fallback.
+        val viaService = PurpleAccessibilityService.Bridge.available && !container.settings.current().screenShareWithPrompt
+        val first = if (viaService) PurpleAccessibilityService.Bridge.captureForSharing() else null
         if (first == null) {
             context.startActivity(Intent(context, ScreenShareActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return null

@@ -48,7 +48,9 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   service on, frames are screenshots of the app window (`takeScreenshotOfWindow`, API 34), so
   Purple's own sheet isn't in them; apps that block screenshots stay black. Without the service it
   falls back to MediaProjection (system consent each time). Off by default; the model may turn it
-  on or off itself with the `share_screen` tool.
+  on or off itself with the `share_screen` tool. (2026-12-11) Settings → "Share screen through
+  Android's prompt" makes MediaProjection the method even with the service on (whole screen or
+  one app, the user's pick). The prompt is also used when the service can't capture at all.
 - Context window compression on, so video sessions aren't capped at 2 min.
 - Text mode (user, 2026-12-10): a keyboard button in the sheet's top-left corner (the toolbar has
   no room for a sixth item next to the Think label) switches the running Live session to typing.

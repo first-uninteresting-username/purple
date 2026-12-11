@@ -41,7 +41,7 @@ class SettingsAndKeysTest {
         val repo = SettingsRepository(store("settings"))
         assertThat(repo.current()).isEqualTo(Settings())
         repo.update { it.copy(liveModel = "gemini-3.8-live", silenceTimeoutSec = null, retention = Retention.Days7, monthlyCapUsd = 5.0,
-            thinkingDefault = ThinkingDefault.LOW, disabledTools = setOf("research"), voice = "achird", locationOnLockScreen = true) }
+            thinkingDefault = ThinkingDefault.LOW, disabledTools = setOf("research"), voice = "achird", locationOnLockScreen = true, screenShareWithPrompt = true) }
         val s = repo.current()
         assertThat(s.liveModel).isEqualTo("gemini-3.8-live")
         assertThat(s.silenceTimeoutSec).isNull()
@@ -50,6 +50,7 @@ class SettingsAndKeysTest {
         assertThat(s.thinkingDefault).isEqualTo(ThinkingDefault.LOW)
         assertThat(s.disabledTools).containsExactly("research")
         assertThat(s.locationOnLockScreen).isTrue()
+        assertThat(s.screenShareWithPrompt).isTrue()
         repo.update { it.copy(monthlyCapUsd = null, voice = null) }
         assertThat(repo.current().monthlyCapUsd).isNull()
         assertThat(repo.current().voice).isNull()
