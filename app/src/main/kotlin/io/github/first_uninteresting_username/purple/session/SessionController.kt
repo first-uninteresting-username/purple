@@ -84,7 +84,7 @@ class SessionSetupException(val reason: ErrorReason, message: String) : Exceptio
  * Runs one assistant session at a time (PLAN.md "Session state machine", "Overlay & session"):
  * Live signals → [SessionEvent]s for the [SessionStateMachine]; tool calls → [ToolDispatcher] →
  * tool responses; usage → [CostTracker]; mic → Live; model audio → speaker; silence timeout;
- * lock-state tool filtering via `contextUpdate`. [ui] is everything the sheet renders.
+ * lock-state note in the instruction via `contextUpdate`. [ui] is everything the sheet renders.
  * [effects] performs earcons and haptics (the shell owns sound/vibration).
  */
 class SessionController(
@@ -140,6 +140,8 @@ class SessionController(
     @Volatile private var live: ResilientLiveSession? = null
     @Volatile private var current: SessionConfig? = null
     @Volatile private var locked = false
+    /** The phone was locked during this session and has been unlocked since (instruction note). */
+    @Volatile private var unlockedSinceLocked = false
     @Volatile private var thinking: ThinkingLevel? = null
     @Volatile private var connectedOnce = false
     @Volatile private var recorder: ConversationRecorder? = null
@@ -204,6 +206,9 @@ class SessionController(
         dispatch(SessionEvent.MediaSharingChanged(on || extras.value.cameraOn))
     }
 
+    /** A short line in the sheet (no speech). */
+    fun showNotice(notice: String) = extras.update { it.copy(notice = notice) }
+
     /** One image for the model (view_screen's screenshot); marks the screen as shared. */
     suspend fun sendImage(jpeg: ByteArray): Boolean {
         val session = live ?: return false
@@ -260,7 +265,7 @@ class SessionController(
         syncAudio()
         val session = live ?: return
         val cfg = current ?: return
-        val input = cfg.input.copy(textMode = on, locked = locked)
+        val input = cfg.input.copy(textMode = on, locked = locked, unlockedSinceLocked = unlockedSinceLocked)
         current = cfg.copy(input = input)
         val profile = CapabilityProfile.forModel(input.model)
         // The instruction is rebuilt for the level in effect (reply length), not the configured default.
@@ -285,6 +290,7 @@ class SessionController(
         if (message.isEmpty()) return
         val session = live ?: return
         if (!state.value.phase.isLive) return
+        refreshLockState()
         dispatch(SessionEvent.UserActivityStart)
         caption(Speaker.User, message)
         captions.endTurn()
@@ -331,8 +337,8 @@ class SessionController(
         if (!profile.supportsThinking(level)) return
         if ((level ?: ThinkingLevel.MINIMAL) == (thinking ?: ThinkingLevel.MINIMAL)) return
         thinking = level
-        val input = cfg.input.copy(locked = locked, thinking = level)
-        val tools = SetupBuilder.tools(input.registry, locked, level, profile)
+        val input = cfg.input.copy(locked = locked, unlockedSinceLocked = unlockedSinceLocked, thinking = level)
+        val tools = SetupBuilder.tools(input.registry, level, profile)
         session.changeThinking(level, tools, SetupBuilder.systemInstruction(input)) { captions.history() }
         updateThinkingUi(cfg, profile)
     }
@@ -381,32 +387,42 @@ class SessionController(
         return result == true
     }
 
-    /** Keyguard shown/dismissed mid-session: swap to the tool set allowed in that state. */
     @Volatile private var dispatcher: ToolDispatcher? = null
 
     /** The tool set changed mid-session (e.g. MCP servers edited): swap it and tell the model (`contextUpdate`). */
     fun replaceTools(registry: ToolRegistry) {
         val session = live ?: return
         val cfg = current ?: return
-        val input = cfg.input.copy(registry = registry, locked = locked)
+        val input = cfg.input.copy(registry = registry, locked = locked, unlockedSinceLocked = unlockedSinceLocked)
         current = cfg.copy(input = input)
         val forInstruction = input.copy(thinking = thinking)
         dispatcher?.registry = registry
         val profile = CapabilityProfile.forModel(input.model)
-        val tools = SetupBuilder.tools(registry, locked, thinking, profile)
+        val tools = SetupBuilder.tools(registry, thinking, profile)
         scope.launch { session.updateContext(SetupBuilder.systemInstruction(forInstruction), tools, supported = profile.contextUpdate) }
     }
 
+    /**
+     * Keyguard shown/dismissed mid-session: the system instruction says whether the phone is
+     * locked. The tool set doesn't change (the dispatcher checks the real keyguard on every call).
+     */
     fun onLockChanged(nowLocked: Boolean) {
         if (nowLocked == locked) return
         locked = nowLocked
+        unlockedSinceLocked = !nowLocked
         val session = live ?: return
         val cfg = current ?: return
-        val input = cfg.input.copy(locked = nowLocked, thinking = thinking)
+        val input = cfg.input.copy(locked = nowLocked, unlockedSinceLocked = unlockedSinceLocked, thinking = thinking)
+        current = cfg.copy(input = cfg.input.copy(locked = nowLocked, unlockedSinceLocked = unlockedSinceLocked))
         val profile = CapabilityProfile.forModel(input.model)
-        val tools = SetupBuilder.tools(input.registry, nowLocked, thinking, profile)
-        scope.launch { session.updateContext(SetupBuilder.systemInstruction(input), tools, supported = profile.contextUpdate) }
+        scope.launch { session.updateContext(SetupBuilder.systemInstruction(input), null, supported = profile.contextUpdate) }
     }
+
+    /**
+     * Re-reads the keyguard. Screen-off/unlock broadcasts can be missed (screen back on before the
+     * lock delay, no USER_PRESENT), so this runs whenever the user speaks or types too.
+     */
+    fun refreshLockState() = onLockChanged(lockState.isLocked())
 
     private suspend fun runSession() {
         val loaded = try {
@@ -436,6 +452,7 @@ class SessionController(
             ConversationRecorder(scope, it, cfg.input.model, continuing = continueId.takeIf { prior != null }, knownSources = prior?.sourceUrls.orEmpty())
         }
         locked = cfg.input.locked
+        unlockedSinceLocked = false
         thinking = cfg.input.thinking?.takeIf { profile.supportsThinking(it) }
         updateThinkingUi(cfg, profile)
         try {
@@ -554,7 +571,10 @@ class SessionController(
                 dispatch(SessionEvent.SetupComplete)
                 pendingShare?.let { text -> pendingShare = null; scope.launch { runCatching { session.sendText(SessionMessages.shared(text)) } } }
             }
-            is LiveEvent.VoiceActivity -> dispatch(if (e.start) SessionEvent.UserActivityStart else SessionEvent.UserActivityEnd)
+            is LiveEvent.VoiceActivity -> {
+                if (e.start) refreshLockState()
+                dispatch(if (e.start) SessionEvent.UserActivityStart else SessionEvent.UserActivityEnd)
+            }
             is LiveEvent.InputTranscript -> {
                 if (state.value.phase == Phase.Listening) dispatch(SessionEvent.UserActivityStart)
                 caption(Speaker.User, e.text)

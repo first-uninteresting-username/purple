@@ -130,13 +130,21 @@ class AgentTools(
         ToolSchema.obj(mapOf("id" to ToolSchema.integer("Text field id; omit for the focused field."), "text" to ToolSchema.string("The text.")), required = listOf("text")),
     )) { a ->
         val text = a.str("text") ?: return@tool ToolResult.Error("Missing required argument 'text'.")
-        val node = if (a.str("id") != null) node(a) ?: return@tool lastError else {
-            if (!ready()) return@tool lastError
-            val snap = control.snapshot() ?: return@tool ToolResult.Error("Can't read the screen right now.")
-            snap.all().firstOrNull { it.editable && it.focused } ?: snap.all().singleOrNull { it.editable }
-                ?: return@tool ToolResult.Error("No focused text field. Tap the field first, then type.")
+        if (!ready()) return@tool lastError
+        val snap = control.snapshot() ?: return@tool ToolResult.Error("Can't read the screen right now.")
+        val fields = snap.all().filter { it.editable }
+        val id = a.str("id")?.toDoubleOrNull()?.toInt()
+        val node = if (id != null) {
+            val picked = snap.find(id) ?: return@tool ToolResult.Error("Element $id isn't on the screen any more; read_screen again.")
+            // The model often picks the field's label, hint or container rather than the field itself.
+            editableFor(picked, fields) ?: return@tool ToolResult.Error("Element ${picked.id} isn't a text field." + fieldList(fields))
+        } else {
+            fields.firstOrNull { it.focused } ?: fields.singleOrNull()
+                ?: return@tool ToolResult.Error(
+                    if (fields.isEmpty()) "There's no text field on the screen. Tap the place to type first (e.g. a search icon), then type."
+                    else "No text field is focused; give the id of the one to type in." + fieldList(fields),
+                )
         }
-        if (!node.editable) return@tool ToolResult.Error("Element ${node.id} isn't a text field.")
         act(node) { control.type(it, text) }
     }
 
@@ -198,6 +206,18 @@ class AgentTools(
         if (!control.global(action)) return@tool ToolResult.Error("The phone refused that action.")
         settled()
     }
+
+    /** [picked] if it's a text field, else the field inside it, or the field it sits on (a label over the field). */
+    private fun editableFor(picked: UiNode, fields: List<UiNode>): UiNode? {
+        if (picked.editable) return picked
+        fun inside(n: UiNode): UiNode? = n.children.firstNotNullOfOrNull { if (it.editable) it else inside(it) }
+        inside(picked)?.let { return it }
+        val (x, y) = picked.centerX to picked.centerY
+        return fields.filter { f -> x in f.bounds[0]..f.bounds[2] && y in f.bounds[1]..f.bounds[3] }.minByOrNull { it.width.toLong() * it.height }
+    }
+
+    private fun fieldList(fields: List<UiNode>): String =
+        if (fields.isEmpty()) "" else " Text fields: " + fields.joinToString { f -> "[${f.id}] " + (f.text ?: f.hint ?: f.description ?: "unlabelled") } + "."
 
     val all: List<Tool> = listOf(readScreen, lookAtScreen, tap, tapConfirmed, typeText, scroll, swipe, globalAction)
 

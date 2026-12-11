@@ -78,6 +78,9 @@ class AssistantHost(private val context: Context, private val container: AppCont
             when (intent.action) {
                 // Screen off on a secure device: treat as locked right away (the keyguard may lock later).
                 Intent.ACTION_SCREEN_OFF -> controller.onLockChanged(keyguard.isDeviceSecure || keyguard.isKeyguardLocked)
+                // Screen back on: the keyguard may not have locked yet (lock delay, Smart Lock), and
+                // then no USER_PRESENT follows, so read the real state instead of keeping the guess.
+                Intent.ACTION_SCREEN_ON -> controller.onLockChanged(keyguard.isKeyguardLocked)
                 Intent.ACTION_USER_PRESENT -> controller.onLockChanged(false)
             }
         }
@@ -142,17 +145,33 @@ class AssistantHost(private val context: Context, private val container: AppCont
         }
         if (!controller.state.value.phase.isLive) return "No conversation is running."
         if (shareJob?.isActive == true) return null
-        if (!PurpleAccessibilityService.Bridge.available) {
+        // Android's prompt (MediaProjection) when the user chose it in settings. Otherwise, with the
+        // accessibility service, the first frame must come through before sharing counts as on; if
+        // the service can't capture at all, the prompt is the fallback.
+        val viaService = PurpleAccessibilityService.Bridge.available && !container.settings.current().screenShareWithPrompt
+        val first = if (viaService) PurpleAccessibilityService.Bridge.captureForSharing() else null
+        if (first == null) {
             context.startActivity(Intent(context, ScreenShareActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return null
         }
         controller.setScreenSharing(true)
         shareJob = scope.launch {
-            val gate = FrameGate()
+            // Frames are taken about once a second; a gate interval of exactly 1 s would drop every
+            // other one to timing jitter.
+            val gate = FrameGate(minIntervalMs = 800)
+            var next: Pair<android.graphics.Bitmap, android.graphics.Rect>? = first
+            var misses = 0
             try {
                 while (isActive) {
                     val started = SystemClock.elapsedRealtime()
-                    PurpleAccessibilityService.Bridge.captureAppWindow()?.let { (bitmap, _) ->
+                    val shot = next ?: PurpleAccessibilityService.Bridge.captureForSharing()
+                    next = null
+                    if (shot == null) {
+                        // Usually an app that blocks screenshots; say so once instead of going quiet.
+                        if (++misses == 3) controller.showNotice("Can't see this screen (the app may block screenshots)")
+                    } else {
+                        misses = 0
+                        val bitmap = shot.first
                         val pixels = IntArray(bitmap.width * bitmap.height)
                         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
                         if (gate.offer(SystemClock.elapsedRealtime(), FrameGate.signature(pixels, bitmap.width, bitmap.height))) {
@@ -250,7 +269,7 @@ class AssistantHost(private val context: Context, private val container: AppCont
     private fun onSessionActive() {
         SessionForegroundService.start(context)
         if (!receiverRegistered) {
-            val filter = IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT) }
+            val filter = IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }
             context.registerReceiver(lockReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
             receiverRegistered = true
         }

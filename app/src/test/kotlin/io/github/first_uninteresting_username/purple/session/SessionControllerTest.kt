@@ -273,7 +273,7 @@ class SessionControllerTest {
         assertThat(c.ui.value.muted).isTrue()
     }
 
-    @Test fun `lock change swaps the tool set`() = runTest {
+    @Test fun `lock change updates the instruction, not the tool set`() = runTest {
         val c = controller()
         val s = live(c)
         assertThat(s.setup.tools.functions.map { it.name }).containsExactly("quick_search", "draft_sms")
@@ -281,8 +281,22 @@ class SessionControllerTest {
         c.onLockChanged(true)
         runCurrent()
         val (instruction, tools) = s.contextUpdates.single()
-        assertThat(tools!!.functions.map { it.name }).containsExactly("quick_search")
-        assertThat(instruction).contains("locked")
+        assertThat(tools).isNull()
+        assertThat(instruction).contains("The phone is locked")
+    }
+
+    @Test fun `a missed unlock is picked up when the user speaks`() = runTest {
+        locked = true
+        val c = controller()
+        val s = live(c)
+        assertThat(s.setup.systemInstruction).contains("The phone is locked")
+        // Unlocked without a USER_PRESENT broadcast reaching Purple.
+        locked = false
+        s.emit(LiveEvent.VoiceActivity(start = true))
+        runCurrent()
+        val (instruction, _) = s.contextUpdates.single()
+        assertThat(instruction).contains("The phone is unlocked now")
+        assertThat(instruction).doesNotContain("The phone is locked")
     }
 
     @Test fun `usage metadata is priced and recorded`() = runTest {

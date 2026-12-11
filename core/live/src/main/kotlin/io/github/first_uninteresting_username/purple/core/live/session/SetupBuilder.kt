@@ -18,6 +18,8 @@ data class SetupInput(
     val registry: ToolRegistry,
     val locked: Boolean,
     val proactiveVideo: Boolean,
+    /** The phone was locked earlier in this session and is unlocked now: the model is told so. */
+    val unlockedSinceLocked: Boolean = false,
     val resumptionHandle: String? = null,
     /** Text mode: the user types and reads; the model's audio isn't played (PLAN.md "Modes"). */
     val textMode: Boolean = false,
@@ -56,7 +58,7 @@ If a tool says the phone is locked or a contact isn't visible to Purple, tell th
         return LiveSetup(
             model = input.model.removePrefix("models/"),
             systemInstruction = systemInstruction(input),
-            tools = tools(input.registry, input.locked, thinking, profile),
+            tools = tools(input.registry, thinking, profile),
             voice = input.voice,
             languageCode = input.languageCode,
             thinkingLevel = thinking,
@@ -65,9 +67,14 @@ If a tool says the phone is locked or a contact isn't visible to Purple, tell th
         )
     }
 
-    /** Tool set for the current lock state; also used for `contextUpdate` when the lock state changes. */
-    fun tools(registry: ToolRegistry, locked: Boolean, thinking: ThinkingLevel?, profile: CapabilityProfile): LiveTools =
-        LiveTools(registry.declarations(locked, profile.toolCaps(thinking)))
+    /**
+     * The declared tool set. It doesn't depend on the lock state: personal tools stay declared on
+     * the lock screen and the dispatcher asks the user to unlock when one is called (PLAN.md "Lock
+     * screen"). A tool set that followed the lock state went stale whenever an unlock was missed,
+     * and Purple then acted locked on an unlocked phone.
+     */
+    fun tools(registry: ToolRegistry, thinking: ThinkingLevel?, profile: CapabilityProfile): LiveTools =
+        LiveTools(registry.declarations(locked = false, caps = profile.toolCaps(thinking)))
 
     /**
      * How long replies may be at a thinking level (user, 2026-12-10): the more the model thinks,
@@ -88,7 +95,7 @@ If a tool says the phone is locked or a contact isn't visible to Purple, tell th
     enum class Slot(val token: String, val label: String) {
         REPLY_LENGTH("{reply_length}", "how long replies may be at the current thinking level"),
         NOW("{now}", "date, time, time zone and device locale"),
-        LOCK_STATE("{lock_state}", "the note that the phone is locked, while it is"),
+        LOCK_STATE("{lock_state}", "the note that the phone is locked, while it is (or that it was unlocked again)"),
         TEXT_MODE("{text_mode}", "text-mode rules, and the show_formatted tool rule at Medium/High thinking"),
         MEMORIES("{memories}", "the things the user asked Purple to remember"),
     }
@@ -111,8 +118,11 @@ If a tool says the phone is locked or a contact isn't visible to Purple, tell th
             Slot.REPLY_LENGTH to replyLength(level),
             Slot.NOW to "Now: " + input.now.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)) +
                 " (" + input.now.zone.id + "). Device locale: " + input.locale.toLanguageTag() + ".",
-            Slot.LOCK_STATE to if (!input.locked) "" else
-                "The phone is locked: personal tools (contacts, messages, calendar, memory, history, phone control) need the user to unlock first.",
+            Slot.LOCK_STATE to when {
+                input.locked -> "The phone is locked: personal tools (contacts, messages, calendar, memory, history, phone control) ask the user to unlock first."
+                input.unlockedSinceLocked -> "The phone is unlocked now: every tool works without unlocking, even if it was locked earlier in this conversation."
+                else -> ""
+            },
             Slot.TEXT_MODE to if (!input.textMode) "" else buildString {
                 append(TEXT_MODE.trimIndent())
                 if ((level == ThinkingLevel.MEDIUM || level == ThinkingLevel.HIGH) && input.registry.isEnabled(SHOW_FORMATTED)) {

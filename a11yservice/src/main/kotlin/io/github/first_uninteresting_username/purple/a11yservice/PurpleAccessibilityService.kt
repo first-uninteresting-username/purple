@@ -74,6 +74,26 @@ class PurpleAccessibilityService : AccessibilityService() {
         return bitmap to bounds
     }
 
+    /**
+     * Screenshot of the whole display (API 30), for screen sharing when the app window can't be
+     * captured on its own (no app window found, or the window capture failed). Purple's sheet may
+     * be in it.
+     */
+    internal suspend fun captureDisplay(): Pair<Bitmap, Rect>? {
+        val bitmap = suspendCancellableCoroutine<Bitmap?> { cont ->
+            takeScreenshot(android.view.Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(result: ScreenshotResult) {
+                    val hw = result.hardwareBuffer
+                    val copy = Bitmap.wrapHardwareBuffer(hw, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
+                    hw.close()
+                    if (cont.isActive) cont.resume(copy)
+                }
+                override fun onFailure(errorCode: Int) { if (cont.isActive) cont.resume(null) }
+            })
+        } ?: return null
+        return bitmap to Rect(0, 0, bitmap.width, bitmap.height)
+    }
+
     // Overlay (the "Purple is acting" pill): TYPE_ACCESSIBILITY_OVERLAY needs no extra permission.
     private var overlay: View? = null
     private var overlayParams: WindowManager.LayoutParams? = null
@@ -164,11 +184,41 @@ class PurpleAccessibilityService : AccessibilityService() {
         return cur
     }
 
-    internal fun type(node: UiNode, text: String): Boolean {
+    /**
+     * Replaces the field's text. ACTION_SET_TEXT first; it can fail or be undone by the app (some
+     * Flutter, React Native and web fields), so the result is checked and, if the text isn't there,
+     * it is pasted instead: select all, then paste from the clipboard.
+     */
+    internal suspend fun type(node: UiNode, text: String): Boolean {
         val info = lastNodes[node.id] ?: return false
         info.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        if (info.refresh() && !info.isFocused) info.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
-        return info.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        val set = info.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (set && hasText(info, text)) return true
+        return paste(info, text) || set
+    }
+
+    /** The field shows [text] (after the app had a moment to react). */
+    private suspend fun hasText(info: AccessibilityNodeInfo, text: String): Boolean {
+        kotlinx.coroutines.delay(150)
+        if (!info.refresh()) return false
+        val now = info.text?.toString() ?: return false
+        return now == text || (info.isPassword && now.length == text.length) || now.contains(text.trim())
+    }
+
+    private suspend fun paste(info: AccessibilityNodeInfo, text: String): Boolean {
+        val clipboard = getSystemService(android.content.ClipboardManager::class.java) ?: return false
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Purple", text))
+        val current = info.text?.length ?: 0
+        if (current > 0) {
+            val sel = Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, current)
+            }
+            info.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
+        }
+        return info.performAction(AccessibilityNodeInfo.ACTION_PASTE) && hasText(info, text)
     }
 
     /** Directional scroll when the list offers it (down/up), else forward/backward. */
@@ -236,6 +286,12 @@ class PurpleAccessibilityService : AccessibilityService() {
 
         /** Screenshot of the app in front for continuous screen sharing (null = not possible now). */
         suspend fun captureAppWindow(): Pair<Bitmap, Rect>? = withContext(Dispatchers.Main) { service?.captureAppWindow() }
+
+        /** The app window, else the whole display (screen sharing must not go blank). */
+        suspend fun captureForSharing(): Pair<Bitmap, Rect>? = withContext(Dispatchers.Main) {
+            val s = service ?: return@withContext null
+            s.captureAppWindow() ?: s.captureDisplay()
+        }
 
         fun showOverlay(factory: (Context) -> View) { service?.showOverlay(factory) }
         fun hideOverlay() { service?.hideOverlay() }

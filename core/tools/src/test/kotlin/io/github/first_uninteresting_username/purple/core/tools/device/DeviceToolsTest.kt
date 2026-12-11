@@ -77,6 +77,35 @@ class DeviceToolsTest {
         assertThat(DeviceTools.matchApp(fake.launcherApps(), "s")).isNull() // ambiguous
     }
 
+    @Test fun `app names don't have to match exactly`() {
+        val apps = listOf(
+            AppEntry("Chrome", "com.android.chrome"), AppEntry("WhatsApp", "com.whatsapp"), AppEntry("Spotify", "com.spotify.music"),
+            AppEntry("Secure Camera", "app.grapheneos.camera"), AppEntry("Firefox Nightly", "org.mozilla.fenix"),
+            AppEntry("Google Maps", "com.google.android.apps.maps"), AppEntry("Clock", "com.android.deskclock"),
+            AppEntry("Mapy.cz", "cz.seznam.mapy"), AppEntry("Uber Eats", "com.ubercab.eats"), AppEntry("Uber", "com.ubercab"),
+        )
+        fun m(name: String) = DeviceTools.matchApp(apps, name)?.label
+        assertThat(m("Google Chrome")).isEqualTo("Chrome")
+        assertThat(m("whats app")).isEqualTo("WhatsApp")
+        assertThat(m("the Spotify app")).isEqualTo("Spotify")
+        assertThat(m("spotfy")).isEqualTo("Spotify")
+        assertThat(m("camera")).isEqualTo("Secure Camera")
+        assertThat(m("firefox")).isEqualTo("Firefox Nightly")
+        assertThat(m("maps")).isEqualTo("Google Maps")
+        assertThat(m("mapy cz")).isEqualTo("Mapy.cz")
+        assertThat(m("Uber")).isEqualTo("Uber") // exact beats "Uber Eats"
+        assertThat(m("UBER EATS")).isEqualTo("Uber Eats")
+        assertThat(m("fenix")).isEqualTo("Firefox Nightly") // package name
+        assertThat(m("zegar")).isNull()
+    }
+
+    @Test fun `a name that doesn't resolve lists what's close`() = runTest {
+        val err = tools.openApp.invoke(args("name" to "Sygnal messenger")) as ToolResult.Error
+        assertThat(err.message).contains("Signal")
+        val ambiguous = tools.openApp.invoke(args("name" to "s")) as ToolResult.Error
+        assertThat(ambiguous.message).contains("Several apps")
+    }
+
     @Test fun `links get https and maps use geo`() = runTest {
         tools.openUrl.invoke(args("url" to "grapheneos.org"))
         tools.navigate.invoke(args("destination" to "Warsaw Central"))

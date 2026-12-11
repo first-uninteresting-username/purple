@@ -48,7 +48,9 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   service on, frames are screenshots of the app window (`takeScreenshotOfWindow`, API 34), so
   Purple's own sheet isn't in them; apps that block screenshots stay black. Without the service it
   falls back to MediaProjection (system consent each time). Off by default; the model may turn it
-  on or off itself with the `share_screen` tool.
+  on or off itself with the `share_screen` tool. (2026-12-11) Settings → "Share screen through
+  Android's prompt" makes MediaProjection the method even with the service on (whole screen or
+  one app, the user's pick). The prompt is also used when the service can't capture at all.
 - Context window compression on, so video sessions aren't capped at 2 min.
 - Text mode (user, 2026-12-10): a keyboard button in the sheet's top-left corner (the toolbar has
   no room for a sixth item next to the Think label) switches the running Live session to typing.
@@ -241,6 +243,10 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   interrupts output; tapping the shape also interrupts (flush the playback buffer immediately).
 - Lock screen: works with search, timers, media, general chat; personal tools (contacts, SMS,
   calendar, memory, history, phone control, MCP) require unlock (KeyguardManager.requestDismissKeyguard).
+  (2026-12-11) Every tool stays declared while locked; the dispatcher checks the real keyguard on
+  each call and asks to unlock. Only the instruction note follows the lock state, re-read on screen
+  on, unlock, and whenever the user speaks or types (a lock-filtered tool set went stale when an
+  unlock broadcast was missed, and Purple acted locked on an unlocked phone).
 - Headset / car voice button launches the assistant; audio routes to the headset (BT SCO/LE).
 
 ### Platform & stack

@@ -42,7 +42,7 @@ class SetupAndProfilesTest {
         assertThat(full).isEqualTo(
             SetupBuilder.PERSONA + "\n" + SetupBuilder.replyLength(null) +
                 "\n\nNow: Thursday 10 December 2026, 09:30 (Europe/Warsaw). Device locale: pl-PL." +
-                "\nThe phone is locked: personal tools (contacts, messages, calendar, memory, history, phone control) need the user to unlock first." +
+                "\nThe phone is locked: personal tools (contacts, messages, calendar, memory, history, phone control) ask the user to unlock first." +
                 "\n\n" + SetupBuilder.TEXT_MODE +
                 "\n\nThings the user asked you to remember:\n- Sister is Ana" +
                 "\n\nThe user's own instructions:\nCall me Kai.",
@@ -91,10 +91,16 @@ class SetupAndProfilesTest {
         }
     }
 
-    @Test fun `locked phone hides personal tools and says so`() {
+    @Test fun `locked phone keeps every tool declared and says so`() {
         val setup = SetupBuilder.build(input(locked = true))
-        assertThat(setup.tools.functions.map { it.name }).containsExactly("quick_search")
+        assertThat(setup.tools.functions.map { it.name }).containsExactly("quick_search", "find_contact")
         assertThat(setup.systemInstruction).contains("The phone is locked:")
+    }
+
+    @Test fun `after an unlock the model is told the phone is unlocked`() {
+        val s = SetupBuilder.build(input().copy(unlockedSinceLocked = true)).systemInstruction
+        assertThat(s).contains("The phone is unlocked now")
+        assertThat(s).doesNotContain("The phone is locked:")
     }
 
     @Test fun `text mode tells the model its replies are read, not heard`() {

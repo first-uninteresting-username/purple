@@ -189,6 +189,7 @@ object BackupCodec {
         put("confirmations", s.confirmations)
         put("lockScreenScope", s.lockScreenScope.name)
         put("locationOnLockScreen", s.locationOnLockScreen)
+        put("screenShareWithPrompt", s.screenShareWithPrompt)
         put("monthlyCapUsd", s.monthlyCapUsd?.let(::JsonPrimitive) ?: JsonNull)
         put("customInstructions", s.customInstructions)
         s.systemPrompt?.let { put("systemPrompt", it) }
@@ -210,6 +211,7 @@ object BackupCodec {
             confirmations = o.bool("confirmations") ?: d.confirmations,
             lockScreenScope = enumOr(o.str("lockScreenScope"), d.lockScreenScope),
             locationOnLockScreen = o.bool("locationOnLockScreen") ?: d.locationOnLockScreen,
+            screenShareWithPrompt = o.bool("screenShareWithPrompt") ?: d.screenShareWithPrompt,
             monthlyCapUsd = (o["monthlyCapUsd"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it > 0 },
             customInstructions = o.str("customInstructions") ?: "",
             systemPrompt = o.str("systemPrompt")?.takeIf { it.isNotBlank() },

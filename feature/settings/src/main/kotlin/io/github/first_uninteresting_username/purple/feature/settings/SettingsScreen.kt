@@ -91,6 +91,8 @@ data class GeneralPrefs(
     val confirmations: Boolean = true,
     val everythingNeedsUnlock: Boolean = false,
     val locationOnLockScreen: Boolean = false,
+    /** Screen sharing always asks through Android's screen-share prompt. */
+    val screenShareWithPrompt: Boolean = false,
     val earcons: Boolean = true,
     val customInstructions: String = "",
     val monthlyCapUsd: Double? = null,
@@ -277,6 +279,13 @@ private fun GeneralSection(p: GeneralPrefs, onPrefs: (GeneralPrefs) -> Unit) {
         SwitchRow("Ask before sending, calling, deleting, paying", p.confirmations) { onPrefs(p.copy(confirmations = it)) }
         SwitchRow("On the lock screen, everything needs unlock", p.everythingNeedsUnlock) { onPrefs(p.copy(everythingNeedsUnlock = it)) }
         SwitchRow("Location on the lock screen", p.locationOnLockScreen) { onPrefs(p.copy(locationOnLockScreen = it)) }
+        SwitchRow("Share screen through Android's prompt", p.screenShareWithPrompt) { onPrefs(p.copy(screenShareWithPrompt = it)) }
+        if (p.screenShareWithPrompt) {
+            Text(
+                "Asks each time and lets you pick the whole screen or one app. Off: with phone control on, sharing starts without asking and leaves Purple's sheet out.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         SwitchRow("Earcons", p.earcons) { onPrefs(p.copy(earcons = it)) }
         OutlinedTextField(instructions, { instructions = it }, label = { Text("Custom instructions") }, modifier = Modifier.fillMaxWidth())
         TextButton(onClick = { onPrefs(p.copy(customInstructions = instructions)) }, enabled = instructions != p.customInstructions) { Text("Save instructions") }

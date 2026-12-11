@@ -138,6 +138,23 @@ class AgentToolsTest {
         assertThat(fake.log).contains("type:3:hi")
     }
 
+    @Test fun `type_text on a label or container types into its field`() = runTest {
+        fake.snap = UiSnapshot("app", UiNode(1, "FrameLayout", bounds = intArrayOf(0, 0, 1000, 2000), children = listOf(
+            UiNode(2, "LinearLayout", bounds = intArrayOf(0, 1800, 1000, 2000), children = listOf(
+                UiNode(3, "EditText", editable = true, bounds = intArrayOf(0, 1800, 900, 2000)),
+            )),
+            UiNode(4, "EditText", editable = true, bounds = intArrayOf(0, 100, 1000, 200)),
+            UiNode(5, "TextView", text = "Search", bounds = intArrayOf(20, 120, 200, 180)),
+            UiNode(6, "Button", text = "OK", bounds = intArrayOf(0, 500, 100, 600)),
+        )))
+        tools.typeText.invoke(args("id" to "2", "text" to "hi"))
+        tools.typeText.invoke(args("id" to "5", "text" to "pizza"))
+        assertThat(fake.log).containsAtLeast("type:3:hi", "type:4:pizza").inOrder()
+        val err = tools.typeText.invoke(args("id" to "6", "text" to "x")) as ToolResult.Error
+        assertThat(err.message).contains("[3]")
+        assertThat((tools.typeText.invoke(args("text" to "x")) as ToolResult.Error).message).contains("give the id")
+    }
+
     @Test fun `sparse screens hint at look_at_screen`() = runTest {
         fake.snap = UiSnapshot("game", UiNode(1, "SurfaceView"))
         val r = tools.readScreen.invoke(JsonObject(emptyMap())) as ToolResult.Ok

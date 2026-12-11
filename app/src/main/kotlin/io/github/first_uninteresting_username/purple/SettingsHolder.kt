@@ -173,7 +173,7 @@ class SettingsHolder(
             prefs = io.github.first_uninteresting_username.purple.feature.settings.GeneralPrefs(
                 language = s.language.orEmpty(), thinkingDefault = s.thinkingDefault.name, silenceTimeoutSec = s.silenceTimeoutSec,
                 confirmations = s.confirmations, everythingNeedsUnlock = s.lockScreenScope == io.github.first_uninteresting_username.purple.core.data.settings.LockScreenScope.EVERYTHING_REQUIRES_UNLOCK,
-                locationOnLockScreen = s.locationOnLockScreen,
+                locationOnLockScreen = s.locationOnLockScreen, screenShareWithPrompt = s.screenShareWithPrompt,
                 earcons = s.earcons, customInstructions = s.customInstructions, monthlyCapUsd = s.monthlyCapUsd, monthTotal = l.prefs.monthTotal,
             ),
             tools = toolNames.map { it to (it !in s.disabledTools) },
@@ -215,6 +215,7 @@ class SettingsHolder(
                         lockScreenScope = if (p.everythingNeedsUnlock) io.github.first_uninteresting_username.purple.core.data.settings.LockScreenScope.EVERYTHING_REQUIRES_UNLOCK
                         else io.github.first_uninteresting_username.purple.core.data.settings.LockScreenScope.LIMITED,
                         locationOnLockScreen = p.locationOnLockScreen,
+                        screenShareWithPrompt = p.screenShareWithPrompt,
                         earcons = p.earcons,
                         customInstructions = p.customInstructions,
                         monthlyCapUsd = p.monthlyCapUsd,
