@@ -131,6 +131,16 @@ class SetupAndProfilesTest {
         assertThat(s.indexOf("typing to you")).isLessThan(s.indexOf("Sister is Ana"))
     }
 
+    @Test fun `text mode on the sub-agent's model allows markdown instead of show_formatted`() {
+        val withTool = ToolRegistry(listOf(tool("show_formatted", lock = true)))
+        val s = SetupBuilder.systemInstruction(input(thinking = ThinkingLevel.HIGH).copy(textMode = true, chatModel = true, registry = withTool))
+        assertThat(s).contains(SetupBuilder.CHAT_MODE)
+        assertThat(s).doesNotContain("without markdown")
+        assertThat(s).doesNotContain(SetupBuilder.FORMATTED)
+        // Voice mode ignores the flag.
+        assertThat(SetupBuilder.systemInstruction(input().copy(chatModel = true))).doesNotContain(SetupBuilder.CHAT_MODE)
+    }
+
     @Test fun `text mode keeps the thinking level's reply length`() {
         ThinkingLevel.entries.forEach { level ->
             val s = SetupBuilder.build(input(thinking = level).copy(textMode = true)).systemInstruction

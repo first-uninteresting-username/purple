@@ -26,6 +26,8 @@ data class SetupInput(
     val textMode: Boolean = false,
     /** The user's edited main prompt (Settings → Advanced); null = [SetupBuilder.DEFAULT_PROMPT]. */
     val promptTemplate: String? = null,
+    /** Text mode answered by the sub-agent's text model instead of Live: replies may use markdown. */
+    val chatModel: Boolean = false,
 )
 
 object SetupBuilder {
@@ -53,6 +55,13 @@ object SetupBuilder {
      */
     const val TEXT_MODE = """Right now the user is typing to you and reads your replies on screen; your voice is not played.
 Reply as in a chat, in plain sentences without markdown, keeping to the reply length above."""
+
+    /**
+     * Text mode on the sub-agent's text model (user, 2026-12-12): its reply is real text, so
+     * markdown is shown formatted and the speech-only rules above don't apply.
+     */
+    const val CHAT_MODE = """Right now the user is typing to you and reads your replies on screen; you are answering in text, not speech.
+This overrides the speech rules above: markdown (lists, tables, code, links) is fine and is shown formatted. Keep replies as short as the question allows."""
 
     /**
      * Text mode at Medium/High (user, 2026-12-11): longer answers may be formatted. The reply itself
@@ -150,7 +159,7 @@ If a tool says the phone is locked or a contact isn't visible to Purple, tell th
                 input.unlockedSinceLocked -> "The phone is unlocked now: every tool works without unlocking, even if it was locked earlier in this conversation."
                 else -> ""
             },
-            Slot.TEXT_MODE to if (!input.textMode) "" else buildString {
+            Slot.TEXT_MODE to if (!input.textMode) "" else if (input.chatModel) CHAT_MODE else buildString {
                 append(TEXT_MODE.trimIndent())
                 if ((level == ThinkingLevel.MEDIUM || level == ThinkingLevel.HIGH) && input.registry.isEnabled(SHOW_FORMATTED)) {
                     append('\n').append(FORMATTED)

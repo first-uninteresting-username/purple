@@ -75,4 +75,13 @@ class MarkdownTest {
         assertThat(Markdown.parse("It is 5 km.")).containsExactly(Block.Paragraph(plain("It is 5 km.")))
         assertThat(Markdown.parse("  \n")).isEmpty()
     }
+
+    @Test fun `isPlain - one unformatted paragraph only`() {
+        assertThat(Markdown.isPlain("It is 5 km away.")).isTrue()
+        assertThat(Markdown.isPlain("Wrapped\nline.")).isTrue()
+        assertThat(Markdown.isPlain("One.\n\nTwo.")).isFalse()
+        assertThat(Markdown.isPlain("It is **5 km**.")).isFalse()
+        assertThat(Markdown.isPlain("- a\n- b")).isFalse()
+        assertThat(Markdown.isPlain("```\ncode\n```")).isFalse()
+    }
 }

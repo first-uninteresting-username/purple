@@ -33,6 +33,14 @@ object Markdown {
     private val rule = Regex("""^\s*([-*_])(\s*\1){2,}\s*$""")
     private val tableSeparator = Regex("""^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$""")
 
+    /** Plain text: one paragraph, no formatting at all (shown as an ordinary line, not a card). */
+    fun isPlain(text: String): Boolean {
+        val blocks = parse(text)
+        if (blocks.size > 1) return false
+        val p = blocks.singleOrNull() as? Block.Paragraph ?: return blocks.isEmpty()
+        return p.spans.none { it.bold || it.italic || it.code || it.link != null }
+    }
+
     fun parse(text: String): List<Block> {
         val lines = text.replace("\r\n", "\n").split('\n')
         val out = mutableListOf<Block>()

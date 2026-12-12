@@ -304,7 +304,27 @@ class AppContainer(private val context: Context) {
             ),
             silenceTimeout = s.silenceTimeoutSec?.seconds,
             confirmations = s.confirmations,
+            textChat = textChatFactory(),
         )
+    }
+
+    /**
+     * Text mode on the sub-agent's model when Settings → Sub-agent is set (user, 2026-12-12). One
+     * cache key per session, so OpenAI routes the session's requests to the same prompt cache.
+     */
+    private suspend fun textChatFactory(): io.github.first_uninteresting_username.purple.session.TextChatFactory? {
+        val s = settings.current()
+        val api = io.github.first_uninteresting_username.purple.core.tools.delegate.AgentApi.of(s.agentApi) ?: return null
+        if (s.agentModel.isBlank()) return null
+        val endpoint = io.github.first_uninteresting_username.purple.core.tools.delegate.AgentEndpoint(
+            api, s.agentBaseUrl, s.agentModel, keys.get(ApiKeyKind.AGENT).orEmpty(),
+        )
+        val cacheKey = "purple-chat-" + java.util.UUID.randomUUID()
+        return io.github.first_uninteresting_username.purple.session.TextChatFactory { system, tools, prior, run, onUsage ->
+            io.github.first_uninteresting_username.purple.core.tools.delegate.TextChat(
+                endpoint, http, system, tools, prior, run, cacheKey = cacheKey, onUsage = onUsage,
+            )
+        }
     }
 
     /**

@@ -109,6 +109,8 @@ data class SheetUiState(
     val thinkingAvailable: Boolean = true,
     /** The split button's menu: levels the model supports; empty = no menu. */
     val thinkingChoices: List<ThinkingChoice> = emptyList(),
+    /** The thinking button is shown (hidden while text mode runs on the sub-agent's model, which has no levels). */
+    val showThinking: Boolean = true,
     /** Running cost of this conversation ("$0.004 this conversation"); null = not shown. */
     val cost: String? = null,
     /** A longer text the model summarizes aloud (e.g. a T3 Code thread's latest reply). */
@@ -420,7 +422,7 @@ fun SheetToolbar(state: SheetUiState, actions: SheetActions, modifier: Modifier 
         }
         Toggle(state.cameraOn, actions.onCamera, SheetIcons.Camera, "Camera")
         Toggle(state.sharingScreen, actions.onShareScreen, SheetIcons.Screen, "Share screen")
-        ThinkSplitButton(state, actions)
+        if (state.showThinking) ThinkSplitButton(state, actions)
         IconButton(onClick = actions.onEnd) { Icon(SheetIcons.End, contentDescription = "End") }
     }
 }

@@ -56,6 +56,9 @@ class SessionControllerTest {
         behavior = behavior, sideEffect = se, lockScreenAllowed = lockScreen, presentation = p,
     )
 
+    /** The sub-agent's model for text mode (null = text mode stays on Live). */
+    private var textChat: TextChatFactory? = null
+
     private fun config(silence: Int? = 10) = SessionConfig(
         input = SetupInput(
             model = "gemini-4-live", voice = null, languageCode = null, thinking = null, memories = emptyList(),
@@ -63,6 +66,7 @@ class SessionControllerTest {
             registry = registry, locked = locked, proactiveVideo = false,
         ),
         silenceTimeout = silence?.seconds,
+        textChat = textChat,
     )
 
     private fun TestScope.controller(silence: Int? = 10, history: FakeHistoryStore? = null) = SessionController(
@@ -537,6 +541,139 @@ class SessionControllerTest {
         c.end()
         runCurrent()
         assertThat(s.closed).isTrue()
+        assertThat(audio.running).isFalse()
+    }
+
+    /** A fake text model: records what it was built with and what it was sent; answers from [replies]. */
+    private class FakeChat : TextChatFactory {
+        var system: String? = null
+        var tools: List<String> = emptyList()
+        var prior: List<io.github.first_uninteresting_username.purple.core.tools.delegate.ChatTurn> = emptyList()
+        var run: (suspend (ToolCall) -> io.github.first_uninteresting_username.purple.core.tools.ToolResponse)? = null
+        val sent = mutableListOf<String>()
+        val replies = ArrayDeque<suspend () -> String>()
+        var created = 0
+        override fun create(
+            system: String,
+            tools: List<ToolSpec>,
+            prior: List<io.github.first_uninteresting_username.purple.core.tools.delegate.ChatTurn>,
+            run: suspend (ToolCall) -> io.github.first_uninteresting_username.purple.core.tools.ToolResponse,
+            onUsage: (io.github.first_uninteresting_username.purple.core.tools.delegate.AgentUsage) -> Unit,
+        ): io.github.first_uninteresting_username.purple.core.tools.delegate.TextConversation {
+            created++
+            this.system = system; this.tools = tools.map { it.name }; this.prior = prior; this.run = run
+            return object : io.github.first_uninteresting_username.purple.core.tools.delegate.TextConversation {
+                override suspend fun send(text: String): String { sent += text; return replies.removeFirst()() }
+            }
+        }
+    }
+
+    @Test fun `with a sub-agent model, text mode closes Live and the typed conversation goes to that model`() = runTest {
+        val chat = FakeChat().also { textChat = it }
+        val c = controller(silence = null)
+        val s = live(c)
+        s.emit(LiveEvent.InputTranscript("Hi there"))
+        s.emit(LiveEvent.OutputTranscript("Hello!"))
+        s.emit(LiveEvent.TurnComplete(null))
+        runCurrent()
+        c.setTextMode(true)
+        runCurrent()
+        assertThat(s.closed).isTrue()
+        assertThat(c.state.value.phase.isLive).isTrue()
+        assertThat(c.ui.value.presence).isEqualTo(Presence.Listening)
+        assertThat(c.ui.value.showThinking).isFalse()
+        assertThat(audio.running).isFalse()
+        assertThat(chat.system).contains("answering in text, not speech")
+        assertThat(chat.tools).containsExactly("quick_search", "draft_sms")
+        assertThat(chat.prior.map { it.text }).containsExactly("Hi there", "Hello!").inOrder()
+
+        chat.replies += { "Plain answer." }
+        chat.replies += { "- one\n- two" }
+        c.sendTyped("Question?")
+        runCurrent()
+        assertThat(chat.sent).containsExactly("Question?")
+        assertThat(c.ui.value.presence).isEqualTo(Presence.Listening)
+        c.sendTyped("List?")
+        runCurrent()
+        val lines = c.ui.value.captions
+        assertThat(lines.map { it.text }).containsExactly("Hi there", "Hello!", "Question?", "Plain answer.", "List?", "- one\n- two").inOrder()
+        assertThat(lines.last().formatted).isTrue()
+        assertThat(lines[3].formatted).isFalse()
+        assertThat(connector.sessions).hasSize(1)
+        assertThat(s.textSent).isEmpty()
+    }
+
+    @Test fun `back to voice opens Live again, seeded with the typed conversation`() = runTest {
+        val chat = FakeChat().also { textChat = it }
+        val c = controller(silence = null)
+        live(c)
+        c.setTextMode(true)
+        runCurrent()
+        chat.replies += { "Typed reply." }
+        c.sendTyped("Typed question")
+        runCurrent()
+        c.setTextMode(false)
+        runCurrent()
+        assertThat(connector.sessions).hasSize(2)
+        val again = connector.last
+        assertThat(again.setup.systemInstruction).doesNotContain("typing to you")
+        assertThat(c.ui.value.presence).isEqualTo(Presence.Reconnecting)
+        again.emit(LiveEvent.SetupComplete)
+        runCurrent()
+        assertThat(again.seeded.single().map { it.text }).containsExactly("Typed question", "Typed reply.").inOrder()
+        assertThat(c.ui.value.presence).isEqualTo(Presence.Listening)
+        assertThat(c.ui.value.showThinking).isTrue()
+        assertThat(audio.running).isTrue()
+        assertThat(audio.mic.subscriptionCount.value).isEqualTo(1)
+        // And over to text again: a new chat, seeded with everything so far.
+        c.setTextMode(true)
+        runCurrent()
+        assertThat(again.closed).isTrue()
+        assertThat(chat.created).isEqualTo(2)
+        assertThat(chat.prior.map { it.text }).containsExactly("Typed question", "Typed reply.").inOrder()
+    }
+
+    @Test fun `the text model's tool calls run through the session's dispatcher`() = runTest {
+        val chat = FakeChat().also { textChat = it }
+        val c = controller(silence = null)
+        live(c)
+        c.setTextMode(true)
+        runCurrent()
+        chat.replies += {
+            val r = chat.run!!(ToolCall("t1", "quick_search", JsonObject(emptyMap())))
+            "Found ${r.response["hits"]}."
+        }
+        c.sendTyped("search")
+        runCurrent()
+        search.gate.complete(ToolResult.Ok(JsonObject(mapOf("hits" to JsonPrimitive(3)))))
+        runCurrent()
+        assertThat(c.ui.value.captions.last().text).isEqualTo("Found 3.")
+    }
+
+    @Test fun `a failing text model shows a notice and the session goes on`() = runTest {
+        val chat = FakeChat().also { textChat = it }
+        val c = controller(silence = null)
+        live(c)
+        c.setTextMode(true)
+        runCurrent()
+        chat.replies += { throw java.io.IOException("401 bad key") }
+        c.sendTyped("hi")
+        runCurrent()
+        assertThat(c.ui.value.notice).contains("401 bad key")
+        assertThat(c.ui.value.presence).isEqualTo(Presence.Listening)
+        assertThat(c.state.value.phase.isLive).isTrue()
+    }
+
+    @Test fun `ending while the text model has the conversation ends the session`() = runTest {
+        textChat = FakeChat()
+        val c = controller(silence = null)
+        live(c)
+        c.setTextMode(true)
+        runCurrent()
+        c.end()
+        runCurrent()
+        assertThat(c.ui.value.presence).isEqualTo(Presence.Hidden)
+        assertThat(connector.sessions).hasSize(1)
         assertThat(audio.running).isFalse()
     }
 }
