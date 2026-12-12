@@ -177,7 +177,7 @@ class DelegateTools(
 
     private suspend fun loop(r: Run, endpoint: AgentEndpoint, tools: List<ToolSpec>, unknown: Set<String>): ToolResult {
         val allowed = tools.map { it.name }.toSet()
-        val chat = AgentChat.create(endpoint, http, system(tools), r.task, tools)
+        val chat = AgentChat.create(endpoint, http, system(tools), r.task, tools, cacheKey = "purple-task-" + java.util.UUID.randomUUID())
         var turns = 0
         try {
             while (true) {

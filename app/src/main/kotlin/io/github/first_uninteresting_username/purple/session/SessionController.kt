@@ -69,6 +69,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import io.github.first_uninteresting_username.purple.core.live.text.Markdown
+import io.github.first_uninteresting_username.purple.core.tools.ToolResponse
+import io.github.first_uninteresting_username.purple.core.tools.ToolSpec
+import io.github.first_uninteresting_username.purple.core.tools.delegate.AgentUsage
+import io.github.first_uninteresting_username.purple.core.tools.delegate.ChatTurn
+import io.github.first_uninteresting_username.purple.core.tools.delegate.DelegateTools
+import io.github.first_uninteresting_username.purple.core.tools.delegate.TextConversation
 
 /** What a session is opened with; [silenceTimeout] null = never end on silence. */
 data class SessionConfig(
@@ -76,7 +86,20 @@ data class SessionConfig(
     val silenceTimeout: Duration?,
     /** Settings → Confirmations off: side-effect tools don't ask (the model can still force a prompt). */
     val confirmations: Boolean = true,
+    /** Settings → Sub-agent set: text mode runs on that model instead of Live (null = Live). */
+    val textChat: TextChatFactory? = null,
 )
+
+/** Builds a text-mode chat on the sub-agent's model (endpoint, HTTP client and cache key come from the app). */
+fun interface TextChatFactory {
+    fun create(
+        system: String,
+        tools: List<ToolSpec>,
+        prior: List<ChatTurn>,
+        run: suspend (ToolCall) -> ToolResponse,
+        onUsage: (AgentUsage) -> Unit,
+    ): TextConversation
+}
 
 /** Thrown by the config provider when the session can't start (no key…); shown as the error. */
 class SessionSetupException(val reason: ErrorReason, message: String) : Exception(message)
@@ -126,6 +149,8 @@ class SessionController(
         val actingTarget: Pair<Int, Int>? = null,
         /** Phone control was used this session: the sheet keeps a Stop button visible. */
         val agentUsed: Boolean = false,
+        /** Text mode is running on the sub-agent's model (Live is closed meanwhile). */
+        val chatModel: Boolean = false,
     )
 
     private val machine = SessionStateMachine()
@@ -153,6 +178,11 @@ class SessionController(
     private var sessionJob: Job? = null
     private val toolJobs = ConcurrentHashMap<String, Job>()
     private val confirmations = ConcurrentHashMap<String, CompletableDeferred<ConfirmationDecision>>()
+
+    /** Typed messages for the text-mode chat while it runs (null = text mode is on Live, or voice). */
+    @Volatile private var chatInbox: Channel<String>? = null
+    /** Live is being closed to hand over to the text-mode chat: its Ended signal doesn't end the session. */
+    @Volatile private var handingOver = false
 
     /** Text shared into Purple (share target), sent once the first connection is up. */
     @Volatile private var pendingShare: String? = null
@@ -258,14 +288,17 @@ class SessionController(
      * Text mode on/off (PLAN.md "Modes"): the same Live session, but the mic stops, the speaker
      * (and audio focus) is released and the model is told its replies are read. Live native-audio
      * models only answer in audio, so the reply is its output transcription.
+     * With a sub-agent model set, text mode runs on that model instead ([runSession] closes Live
+     * and opens it again, seeded with the transcript, when the user goes back to voice).
      */
     fun setTextMode(on: Boolean) {
         if (extras.value.textMode == on) return
         extras.update { it.copy(textMode = on) }
         if (on) audio.flush()
         syncAudio()
-        val session = live ?: return
         val cfg = current ?: return
+        if (cfg.textChat != null) return
+        val session = live ?: return
         val input = cfg.input.copy(textMode = on, locked = locked, unlockedSinceLocked = unlockedSinceLocked)
         current = cfg.copy(input = input)
         val profile = CapabilityProfile.forModel(input.model)
@@ -279,7 +312,7 @@ class SessionController(
      * reading (voice mode or no session), so the model says it instead.
      */
     fun showFormatted(markdown: String): Boolean {
-        if (!extras.value.textMode || !state.value.phase.isLive) return false
+        if (!extras.value.textMode || !state.value.phase.isLive || extras.value.chatModel) return false
         captions.addFormatted(markdown)
         extras.update { it.copy(captions = captions.lines) }
         return true
@@ -289,8 +322,17 @@ class SessionController(
     fun sendTyped(text: String) {
         val message = text.trim()
         if (message.isEmpty()) return
-        val session = live ?: return
         if (!state.value.phase.isLive) return
+        chatInbox?.let { inbox ->
+            refreshLockState()
+            dispatch(SessionEvent.UserActivityStart)
+            caption(Speaker.User, message)
+            captions.endTurn()
+            dispatch(SessionEvent.UserActivityEnd)
+            inbox.trySend(message)
+            return
+        }
+        val session = live ?: return
         refreshLockState()
         dispatch(SessionEvent.UserActivityStart)
         caption(Speaker.User, message)
@@ -458,9 +500,7 @@ class SessionController(
         updateThinkingUi(cfg, profile)
         try {
             coroutineScope {
-                val seed = if (prior != null) captions.history() else null
-                val session = ResilientLiveSession(connector, SetupBuilder.build(cfg.input), this, retryDelays, initialSeed = seed)
-                live = session
+                var seed = if (prior != null) captions.history() else null
                 val dispatcher = ToolDispatcher(
                     registry = cfg.input.registry,
                     confirmer = confirmer,
@@ -473,16 +513,27 @@ class SessionController(
                 this@SessionController.dispatcher = dispatcher
                 audioWanted = true
                 syncAudio()
-                session.start()
-                launch { micLoop(session) }
                 launch { silenceWatch(cfg.silenceTimeout) }
                 launch { audio.focus.collect { if (it.endSession) end() } }
                 launch { audio.routeNotices.collect { n -> extras.update { it.copy(notice = n) } } }
-                launch { closeWhenEnding(session) }
-                session.signals.collect { onSignal(it, session, dispatcher, cfg) }
+                // Voice (Live) and, with a sub-agent model, text mode on that model take turns.
+                while (true) {
+                    if (!runLive(cfg, dispatcher, seed)) break
+                    val factory = cfg.textChat ?: break
+                    if (!runChat(factory)) {
+                        dispatch(SessionEvent.Closed)
+                        break
+                    }
+                    seed = captions.history()
+                    // "Reconnecting" until the new Live session is up.
+                    dispatch(SessionEvent.ConnectionInterrupted(InterruptCause.GoAway))
+                }
                 coroutineContext.cancelChildren()
             }
         } finally {
+            chatInbox?.close()
+            chatInbox = null
+            handingOver = false
             endJob?.cancel()
             endJob = null
             captions.finish()
@@ -495,6 +546,94 @@ class SessionController(
             live = null
             audioWanted = false
             syncAudio()
+        }
+    }
+
+    /**
+     * One Live session, until it ends (false) or hands over to the text-mode chat (true). The
+     * setup follows the session as it is now: lock state, thinking level in effect, text mode.
+     */
+    private suspend fun runLive(cfg: SessionConfig, dispatcher: ToolDispatcher, seed: List<HistoryTurn>?): Boolean = coroutineScope {
+        val now = current ?: cfg
+        val input = now.input.copy(locked = locked, unlockedSinceLocked = unlockedSinceLocked, thinking = thinking, textMode = extras.value.textMode, chatModel = false)
+        val session = ResilientLiveSession(connector, SetupBuilder.build(input), this, retryDelays, initialSeed = seed)
+        live = session
+        handingOver = false
+        session.start()
+        val helpers = listOf(
+            launch { micLoop(session) },
+            launch { closeWhenEnding(session) },
+            launch {
+                if (cfg.textChat == null) return@launch
+                extras.map { it.textMode }.first { it }
+                handingOver = true
+                session.close()
+            },
+        )
+        session.signals.collect { onSignal(it, session, dispatcher, cfg) }
+        helpers.forEach { it.cancel() }
+        live = null
+        handingOver && state.value.phase.let { it.isLive || it == Phase.Connecting }
+    }
+
+    /**
+     * Text mode on the sub-agent's model (PLAN.md "Modes"): typed messages go to [TextChat], which
+     * runs tool calls through the session's dispatcher. Returns true when the user goes back to
+     * voice, false when the session ends.
+     */
+    private suspend fun runChat(factory: TextChatFactory): Boolean = coroutineScope {
+        // Whatever Live was doing is over: settle the sheet on "listening".
+        captions.endTurn()
+        if (state.value.phase == Phase.Connecting || state.value.reconnecting) dispatch(SessionEvent.SetupComplete)
+        dispatch(SessionEvent.UserActivityEnd)
+        dispatch(SessionEvent.TapInterrupt)
+        dispatch(SessionEvent.TurnComplete)
+        val cfg = current!!
+        val input = cfg.input.copy(locked = locked, unlockedSinceLocked = unlockedSinceLocked, thinking = thinking, textMode = true, chatModel = true)
+        val chat = factory.create(
+            system = SetupBuilder.systemInstruction(input),
+            tools = helperTools(DelegateTools.NOT_FOR_HELPER),
+            prior = captions.history().map { ChatTurn(it.fromUser, it.text) },
+            run = { runForHelper(it, prefix = "chat-") },
+            onUsage = { u -> debug?.add("chat", "input ${u.input} (cached ${u.cachedInput}, written ${u.cacheWrite}), output ${u.output}") },
+        )
+        val inbox = Channel<String>(Channel.UNLIMITED)
+        chatInbox = inbox
+        extras.update { it.copy(chatModel = true) }
+        debug?.add("chat", "text mode on the sub-agent's model")
+        val worker = launch { for (m in inbox) answer(chat, m) }
+        val toVoice = combine(extras.map { it.textMode }, machine.state.map { it.phase }) { textMode, phase ->
+            when {
+                !phase.isLive -> false
+                !textMode -> true
+                else -> null
+            }
+        }.filterNotNull().first()
+        chatInbox = null
+        inbox.close()
+        worker.cancel()
+        extras.update { it.copy(chatModel = false) }
+        toVoice
+    }
+
+    private suspend fun answer(chat: TextConversation, message: String) {
+        try {
+            val reply = chat.send(message)
+            dispatch(SessionEvent.ModelOutput)
+            if (Markdown.isPlain(reply)) {
+                caption(Speaker.Model, reply)
+                captions.endTurn()
+            } else {
+                captions.addFormatted(reply)
+                extras.update { it.copy(captions = captions.lines) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            debug?.add("error", "chat: ${e.message}")
+            extras.update { it.copy(notice = "The text model didn't answer: " + (e.message ?: e::class.simpleName).orEmpty().take(160)) }
+        } finally {
+            dispatch(SessionEvent.TurnComplete)
         }
     }
 
@@ -549,7 +688,7 @@ class SessionController(
             )
             SessionSignal.Reconnected -> { debug?.add("live", "reconnected"); dispatch(SessionEvent.SetupComplete) }
             is SessionSignal.Failed -> { debug?.add("error", "failed: ${signal.failure}"); fail(SessionMessages.reason(signal.failure), null) }
-            SessionSignal.Ended -> dispatch(SessionEvent.Closed)
+            SessionSignal.Ended -> if (!handingOver) dispatch(SessionEvent.Closed)
         }
     }
 
@@ -648,12 +787,12 @@ class SessionController(
      * One sub-agent tool call, run like a Live call (lock state, confirmations, presence, history),
      * but its result goes back to the sub-agent, not to Live.
      */
-    suspend fun runForHelper(call: ToolCall): io.github.first_uninteresting_username.purple.core.tools.ToolResponse {
+    suspend fun runForHelper(call: ToolCall, prefix: String = "helper-"): io.github.first_uninteresting_username.purple.core.tools.ToolResponse {
         val d = dispatcher ?: return io.github.first_uninteresting_username.purple.core.tools.ToolResponse(
             call.id, call.name, kotlinx.serialization.json.buildJsonObject { put("error", "The conversation has ended.") }, null,
         )
         val rec = recorder
-        val id = "helper-" + call.id
+        val id = prefix + call.id
         rec?.toolStarted(id, call.name, call.args.toString())
         var status = ToolCallStatus.CANCELLED
         var result: String? = null
@@ -669,7 +808,7 @@ class SessionController(
             return response
         } finally {
             rec?.toolFinished(id, status, result)
-            debug?.add("helper", "${call.name} → $status")
+            debug?.add(prefix.removeSuffix("-"), "${call.name} → $status")
         }
     }
 
@@ -709,8 +848,10 @@ class SessionController(
      * it says it out loud; shown as the sheet notice too. Ignored when no session is live.
      */
     fun announce(notice: String, forModel: String) {
-        val session = live ?: return
         if (!state.value.phase.isLive) return
+        // The text-mode chat only answers typed messages: the notice alone tells the user.
+        if (chatInbox != null) { extras.update { it.copy(notice = notice) }; return }
+        val session = live ?: return
         extras.update { it.copy(notice = notice) }
         scope.launch { runCatching { session.sendText(forModel) } }
     }
@@ -783,6 +924,7 @@ class SessionController(
         thinkingLabel = x.thinkingLabel,
         thinkingAvailable = x.thinkingAvailable,
         thinkingChoices = x.thinkingChoices,
+        showThinking = !x.chatModel,
         cost = ExaWiring.costLabel(x.costUsd),
         card = x.card,
         cameraOn = x.cameraOn,

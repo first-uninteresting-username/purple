@@ -46,12 +46,18 @@ data class AgentEndpoint(val api: AgentApi, val baseUrl: String, val model: Stri
         AgentApi.OpenAiResponses -> "/responses"
         AgentApi.Anthropic -> "/messages"
     }
+
+    /** OpenAI's own API takes `prompt_cache_key`; other compatible servers may reject unknown fields. */
+    val acceptsCacheKey: Boolean get() = api != AgentApi.Anthropic && url.startsWith("https://api.openai.com/")
 }
 
 data class AgentToolCall(val id: String, val name: String, val args: JsonObject)
 
+/** Token use of one request; [cachedInput] = input tokens read from the provider's prompt cache. */
+data class AgentUsage(val input: Int, val cachedInput: Int, val cacheWrite: Int, val output: Int)
+
 /** One model turn: what it said, and the tools it wants run (none = it's done). */
-data class AgentTurn(val text: String?, val calls: List<AgentToolCall>)
+data class AgentTurn(val text: String?, val calls: List<AgentToolCall>, val usage: AgentUsage? = null)
 
 /** A tool's result for the model: JSON text, plus an optional JPEG (look_at_screen). */
 data class AgentToolOutput(val callId: String, val name: String, val json: String, val image: ByteArray? = null)
@@ -62,10 +68,17 @@ class AgentApiException(message: String) : IOException(message)
  * One conversation with the sub-agent's model over plain HTTPS (no SDK): the request history is
  * kept here in the API's own shape, so whatever the model returns (reasoning items, thinking
  * blocks) goes back unchanged.
+ *
+ * Prompt caching (PLAN.md "Sub-agent"): every request repeats the previous one and appends to it,
+ * and the system prompt and tools are fixed for the conversation, so the prefix stays cacheable.
+ * Anthropic needs explicit breakpoints: one on the system prompt (tools + system), one on the
+ * newest message. OpenAI caches long prefixes by itself; [cacheKey] goes out as
+ * `prompt_cache_key` only to OpenAI's own API (other compatible servers may reject the field).
  */
 abstract class AgentChat internal constructor(
     protected val endpoint: AgentEndpoint,
     http: OkHttpClient,
+    protected val cacheKey: String? = null,
 ) {
     private val client = http.newBuilder().readTimeout(180, TimeUnit.SECONDS).callTimeout(300, TimeUnit.SECONDS).build()
     protected val json = Json { ignoreUnknownKeys = true }
@@ -75,6 +88,27 @@ abstract class AgentChat internal constructor(
 
     /** Results for the calls of the last turn, in order. */
     abstract fun addResults(results: List<AgentToolOutput>)
+
+    /** A user message (the task, or the next message of a text-mode chat). */
+    abstract fun addUser(text: String)
+
+    /** An earlier model reply, for seeding a conversation from a transcript. */
+    abstract fun addAssistant(text: String)
+
+    /** Where the history is now, for [rollback] when a turn fails halfway (a tool call with no result). */
+    abstract fun mark(): Int
+
+    abstract fun rollback(mark: Int)
+
+    /** `prompt_cache_key` only where it's known to be accepted: OpenAI's own API. */
+    protected val sendCacheKey: Boolean
+        get() = cacheKey != null && endpoint.acceptsCacheKey
+
+    protected fun intOf(o: JsonObject?, vararg path: String): Int {
+        var e: JsonElement? = o
+        for (k in path) e = (e as? JsonObject)?.get(k)
+        return (e as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
+    }
 
     protected abstract fun headers(b: Request.Builder)
 
@@ -108,10 +142,14 @@ abstract class AgentChat internal constructor(
         runCatching { json.parseToJsonElement(s ?: "{}").jsonObject }.getOrDefault(JsonObject(emptyMap()))
 
     companion object {
-        fun create(endpoint: AgentEndpoint, http: OkHttpClient, system: String, task: String, tools: List<ToolSpec>): AgentChat = when (endpoint.api) {
-            AgentApi.OpenAiChat -> OpenAiChatCompletions(endpoint, http, system, task, tools)
-            AgentApi.OpenAiResponses -> OpenAiResponses(endpoint, http, system, task, tools)
-            AgentApi.Anthropic -> AnthropicMessages(endpoint, http, system, task, tools)
+        fun create(endpoint: AgentEndpoint, http: OkHttpClient, system: String, task: String, tools: List<ToolSpec>, cacheKey: String? = null): AgentChat =
+            create(endpoint, http, system, tools, cacheKey).also { it.addUser(task) }
+
+        /** An empty conversation: add the first user message (and any earlier turns) yourself. */
+        fun create(endpoint: AgentEndpoint, http: OkHttpClient, system: String, tools: List<ToolSpec>, cacheKey: String? = null): AgentChat = when (endpoint.api) {
+            AgentApi.OpenAiChat -> OpenAiChatCompletions(endpoint, http, system, tools, cacheKey)
+            AgentApi.OpenAiResponses -> OpenAiResponses(endpoint, http, system, tools, cacheKey)
+            AgentApi.Anthropic -> AnthropicMessages(endpoint, http, system, tools, cacheKey)
         }
 
         /** Gemini's OpenAPI-subset schema (`type: OBJECT`) → JSON Schema (`type: object`). */
@@ -125,11 +163,15 @@ abstract class AgentChat internal constructor(
     }
 }
 
-private class OpenAiChatCompletions(e: AgentEndpoint, http: OkHttpClient, system: String, task: String, private val tools: List<ToolSpec>) : AgentChat(e, http) {
+private class OpenAiChatCompletions(e: AgentEndpoint, http: OkHttpClient, system: String, private val tools: List<ToolSpec>, key: String?) : AgentChat(e, http, key) {
     private val messages = mutableListOf<JsonObject>(
         buildJsonObject { put("role", "system"); put("content", system) },
-        buildJsonObject { put("role", "user"); put("content", task) },
     )
+
+    override fun addUser(text: String) { messages += buildJsonObject { put("role", "user"); put("content", text) } }
+    override fun addAssistant(text: String) { messages += buildJsonObject { put("role", "assistant"); put("content", text) } }
+    override fun mark() = messages.size
+    override fun rollback(mark: Int) { while (messages.size > mark) messages.removeAt(messages.lastIndex) }
 
     override fun headers(b: Request.Builder) {
         if (endpoint.apiKey.isNotBlank()) b.header("Authorization", "Bearer ${endpoint.apiKey}")
@@ -139,6 +181,7 @@ private class OpenAiChatCompletions(e: AgentEndpoint, http: OkHttpClient, system
         val body = buildJsonObject {
             put("model", endpoint.model)
             put("messages", JsonArray(messages))
+            if (sendCacheKey) put("prompt_cache_key", cacheKey)
             if (tools.isNotEmpty()) putJsonArray("tools") {
                 tools.forEach { t ->
                     addJsonObject {
@@ -157,7 +200,9 @@ private class OpenAiChatCompletions(e: AgentEndpoint, http: OkHttpClient, system
             val f = c.jsonObject["function"]!!.jsonObject
             AgentToolCall(c.jsonObject["id"]!!.jsonPrimitive.content, f["name"]!!.jsonPrimitive.content, parseArgs(f["arguments"]?.jsonPrimitive?.contentOrNull))
         }
-        return AgentTurn(msg["content"]?.let { (it as? JsonPrimitive)?.contentOrNull }, calls)
+        val u = o["usage"] as? JsonObject
+        val usage = u?.let { AgentUsage(intOf(it, "prompt_tokens"), intOf(it, "prompt_tokens_details", "cached_tokens"), 0, intOf(it, "completion_tokens")) }
+        return AgentTurn(msg["content"]?.let { (it as? JsonPrimitive)?.contentOrNull }, calls, usage)
     }
 
     override fun addResults(results: List<AgentToolOutput>) {
@@ -175,10 +220,13 @@ private class OpenAiChatCompletions(e: AgentEndpoint, http: OkHttpClient, system
     }
 }
 
-private class OpenAiResponses(e: AgentEndpoint, http: OkHttpClient, private val system: String, task: String, private val tools: List<ToolSpec>) : AgentChat(e, http) {
-    private val input = mutableListOf<JsonElement>(
-        buildJsonObject { put("role", "user"); put("content", task) },
-    )
+private class OpenAiResponses(e: AgentEndpoint, http: OkHttpClient, private val system: String, private val tools: List<ToolSpec>, key: String?) : AgentChat(e, http, key) {
+    private val input = mutableListOf<JsonElement>()
+
+    override fun addUser(text: String) { input += buildJsonObject { put("role", "user"); put("content", text) } }
+    override fun addAssistant(text: String) { input += buildJsonObject { put("role", "assistant"); put("content", text) } }
+    override fun mark() = input.size
+    override fun rollback(mark: Int) { while (input.size > mark) input.removeAt(input.lastIndex) }
 
     override fun headers(b: Request.Builder) {
         if (endpoint.apiKey.isNotBlank()) b.header("Authorization", "Bearer ${endpoint.apiKey}")
@@ -189,6 +237,7 @@ private class OpenAiResponses(e: AgentEndpoint, http: OkHttpClient, private val 
             put("model", endpoint.model)
             put("instructions", system)
             put("input", JsonArray(input))
+            if (sendCacheKey) put("prompt_cache_key", cacheKey)
             if (tools.isNotEmpty()) putJsonArray("tools") {
                 tools.forEach { t ->
                     addJsonObject { put("type", "function"); put("name", t.name); put("description", t.description); put("parameters", jsonSchema(t.parameters)) }
@@ -211,7 +260,9 @@ private class OpenAiResponses(e: AgentEndpoint, http: OkHttpClient, private val 
                 }
             }
         }
-        return AgentTurn(text.toString().ifBlank { null }, calls)
+        val u = o["usage"] as? JsonObject
+        val usage = u?.let { AgentUsage(intOf(it, "input_tokens"), intOf(it, "input_tokens_details", "cached_tokens"), 0, intOf(it, "output_tokens")) }
+        return AgentTurn(text.toString().ifBlank { null }, calls, usage)
     }
 
     override fun addResults(results: List<AgentToolOutput>) {
@@ -228,8 +279,29 @@ private class OpenAiResponses(e: AgentEndpoint, http: OkHttpClient, private val 
     }
 }
 
-private class AnthropicMessages(e: AgentEndpoint, http: OkHttpClient, private val system: String, task: String, private val tools: List<ToolSpec>) : AgentChat(e, http) {
-    private val messages = mutableListOf<JsonObject>(buildJsonObject { put("role", "user"); put("content", task) })
+private class AnthropicMessages(e: AgentEndpoint, http: OkHttpClient, private val system: String, private val tools: List<ToolSpec>, key: String?) : AgentChat(e, http, key) {
+    private val messages = mutableListOf<JsonObject>()
+
+    override fun addUser(text: String) { messages += buildJsonObject { put("role", "user"); put("content", text) } }
+    override fun addAssistant(text: String) { messages += buildJsonObject { put("role", "assistant"); put("content", text) } }
+    override fun mark() = messages.size
+    override fun rollback(mark: Int) { while (messages.size > mark) messages.removeAt(messages.lastIndex) }
+
+    /**
+     * The newest message with a cache breakpoint on its last block, so the next request reads the
+     * whole conversation so far from the cache. Only the copy sent carries it: the history stays
+     * as it was (a breakpoint isn't part of the cached prefix, so moving it costs nothing).
+     */
+    private fun withBreakpoint(m: JsonObject): JsonObject {
+        val blocks = when (val c = m["content"]) {
+            is JsonPrimitive -> listOf(buildJsonObject { put("type", "text"); put("text", c.content) })
+            is JsonArray -> c.map { it.jsonObject }
+            else -> return m
+        }
+        if (blocks.isEmpty()) return m
+        val last = JsonObject(blocks.last() + ("cache_control" to EPHEMERAL))
+        return JsonObject(m + ("content" to JsonArray(blocks.dropLast(1) + last)))
+    }
 
     override fun headers(b: Request.Builder) {
         if (endpoint.apiKey.isNotBlank()) b.header("x-api-key", endpoint.apiKey)
@@ -240,8 +312,9 @@ private class AnthropicMessages(e: AgentEndpoint, http: OkHttpClient, private va
         val body = buildJsonObject {
             put("model", endpoint.model)
             put("max_tokens", 8192)
-            put("system", system)
-            put("messages", JsonArray(messages))
+            // Tools render before the system prompt: this breakpoint caches both.
+            putJsonArray("system") { addJsonObject { put("type", "text"); put("text", system); put("cache_control", EPHEMERAL) } }
+            put("messages", JsonArray(messages.dropLast(1) + messages.takeLast(1).map(::withBreakpoint)))
             if (tools.isNotEmpty()) putJsonArray("tools") {
                 tools.forEach { t -> addJsonObject { put("name", t.name); put("description", t.description); put("input_schema", jsonSchema(t.parameters)) } }
             }
@@ -256,7 +329,14 @@ private class AnthropicMessages(e: AgentEndpoint, http: OkHttpClient, private va
         }
         val text = content.mapNotNull { b -> b.jsonObject.takeIf { it["type"]?.jsonPrimitive?.contentOrNull == "text" }?.get("text")?.jsonPrimitive?.contentOrNull }
             .joinToString("\n").ifBlank { null }
-        return AgentTurn(text, calls)
+        val u = o["usage"] as? JsonObject
+        val usage = u?.let {
+            AgentUsage(
+                intOf(it, "input_tokens") + intOf(it, "cache_read_input_tokens") + intOf(it, "cache_creation_input_tokens"),
+                intOf(it, "cache_read_input_tokens"), intOf(it, "cache_creation_input_tokens"), intOf(it, "output_tokens"),
+            )
+        }
+        return AgentTurn(text, calls, usage)
     }
 
     override fun addResults(results: List<AgentToolOutput>) {
@@ -282,6 +362,8 @@ private class AnthropicMessages(e: AgentEndpoint, http: OkHttpClient, private va
         }
     }
 }
+
+private val EPHEMERAL = buildJsonObject { put("type", "ephemeral") }
 
 /** OkHttp call as a cancellable suspend call (cancelling the coroutine cancels the request). */
 private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->

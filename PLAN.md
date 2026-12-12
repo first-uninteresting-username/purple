@@ -60,6 +60,26 @@ Status: in discussion (started 2026-12-09). Each section records decisions and t
   `realtimeInput.text`; the conversation shows full lines (scrollable, selectable) with an input
   field above the toolbar. No silence timeout in text mode. The same corner button (a mic) goes
   back to voice. Each new session starts in voice.
+- Text mode on the sub-agent's model (user, 2026-12-12): with Settings → Sub-agent set, text mode
+  runs on that model instead of Live. Switching to text closes the Live session (its Ended signal
+  doesn't end Purple) and starts a chat seeded with the transcript so far (consecutive lines from
+  one side merged; a leading model line gets a short user line before it). Switching back to voice
+  opens a new Live session seeded with the whole transcript (as Continue does), shown as
+  "Reconnecting" until it's up. The chat gets the main system prompt with a chat-mode text-mode
+  slot (markdown allowed, speech rules overridden) and the sub-agent's tool set (session tools
+  minus delegate/check/cancel_task, end_conversation, share/view_screen, show_formatted), run
+  through the session's dispatcher (lock rules, confirmations, presence, history as `chat-` calls).
+  Replies arrive whole (no streaming); plain replies show as ordinary lines, anything with
+  markdown as a formatted card. The Think button is hidden while the chat runs (the sub-agent has
+  no levels). A failed turn shows a notice and leaves no dangling tool call (the history rolls
+  back and records the failure as the reply). Not covered: camera/screen frames, T3 notices (shown
+  as the notice only) and sub-agent cost tracking.
+  Prompt caching: system prompt and tools are fixed for the chat and the history only grows.
+  Anthropic: explicit `cache_control` breakpoints on the system block (caches tools + system) and
+  on the last block of the newest message (only in the copy sent). OpenAI: automatic prefix
+  caching; `prompt_cache_key` (one per session) only to `api.openai.com`, since other compatible
+  servers may reject unknown fields. delegate_task uses the same client, so its loop is cached
+  too. Cached tokens are logged in the debug panel ("chat" lines).
 - Formatted replies in text mode (user, 2026-12-11): at Medium and High the model may show lists,
   steps, tables and code formatted. The reply itself is a speech transcript and can't carry
   markdown, so it calls `show_formatted(markdown)`, which adds a card to the conversation (full
